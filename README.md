@@ -1,94 +1,136 @@
-# Pay-as-you-go billing API
+# Usage metering for AI apps
 
-Records metered usage per customer, prices the overage against their plan, and produces downloadable usage reports.
+Send token and API-call events. The service meters them per customer, prices them against the customer's plan and produces an invoice.
 
-![Live API response showing usage, included units, overage and amount due](docs/screenshot.png)
+![The demo in live mode, showing metered usage and an issued invoice](docs/demo-live.png)
+
+## Quick start
+
+You need Docker with Compose v2.
+
+```sh
+git clone https://github.com/kbtanvir/billing-tracker-system.git
+cd billing-tracker-system
+docker compose up --build -d --wait   # or: make up
+```
+
+| What | Where |
+| --- | --- |
+| Demo | http://localhost:8082 |
+| Swagger UI | http://localhost:8081/docs |
+| Health check | http://localhost:8081/api/v1/healthcheck |
+
+The stack starts with three demo customers. The local keys are `local-demo-key` for the customer Atlas AI and `local-admin-key` for admin routes. Ports listen on localhost only.
+
+Stop with `make down`. Use `make down.v` to also delete the data.
+
+## Demo
+
+Open http://localhost:8082. It starts in **simulated mode**, where all data is made up in the browser.
+
+Switch to **live mode** and press Connect. Ingest, replay, quota and close cycle then call the local API, and the invoice shown is the one the service issued.
+
+## Try the API
+
+```sh
+API=http://localhost:8081/api/v1
+KEY='x-api-key: local-demo-key'
+
+# record usage; send it twice and the second reply says duplicate
+curl -X POST $API/usage -H "$KEY" -H 'content-type: application/json' \
+  -d '{"event_id":"evt_1","eventType":"TOKENS","units":1420000}'
+
+# current period and amount due
+curl $API/usage/summary -H "$KEY"
+
+# close the period (admin); the customerId is in the summary
+curl -X POST $API/usage/billing/<CUSTOMER_ID> -H 'x-admin-key: local-admin-key'
+
+# invoices, line items and the CSV file
+curl $API/invoices -H "$KEY"
+curl $API/invoices/<INVOICE_ID> -H "$KEY"
+curl $API/invoices/<INVOICE_ID>/download -H "$KEY"
+```
+
+| Route | Key | Purpose |
+| --- | --- | --- |
+| `POST /usage` | customer | Record an event: `API_CALL`, `STORAGE`, `DATA_TRANSFER`, `COMPUTE` or `TOKENS` |
+| `GET /usage`, `GET /usage/summary` | customer | Events, and the open period with its price |
+| `POST /usage/reports`, `GET /usage/reports/:id`, `.../download` | customer | CSV, JSON or PDF usage report |
+| `GET /invoices`, `GET /invoices/:id`, `.../download` | customer | Invoices |
+| `POST /admin/customers`, `GET /admin/customers` | admin | Create a customer (the key is shown once) and list them |
+| `POST /usage/billing/:customerId` | admin | Close the period |
+| `DELETE /usage/:customerId` | admin | Delete a customer's usage history |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    C[API client] -->|REST| A[NestJS API]
-    A -->|usage events, summaries,<br/>plans, billing periods| P[(Postgres)]
-    A -->|enqueue report job| R[(Redis / Bull queue)]
-    R -->|consume| W[Report processor<br/>same Node process]
-    W -->|read events, write status| P
-    W -->|upload CSV, JSON or PDF| M[(MinIO, S3 API)]
-    C -->|download by URL| M
+    C[Your app or the demo] -->|REST + API key| A[NestJS API]
+    A -->|events, totals, invoices| P[(Postgres)]
+    A -->|invoice and report jobs| R[(Redis / Bull)]
+    R -->|consume| W[Workers<br/>same Node process]
+    W -->|line items, status| P
+    W -->|invoice and report files| S[(S3-compatible storage<br/>SeaweedFS locally)]
+    A -->|authorised download| S
 ```
-
-## Quick start
-
-You need Docker with Compose v2, and `make`.
-
-```sh
-git clone https://github.com/kbtanvir/billing-tracker-system.git
-cd billing-tracker-system
-make up
-```
-
-`make up` creates the env files from the examples, starts the containers, pushes the database schema and seeds three plans and three users.
-
-> **Note:** the compose file uses `minio/minio:latest` and `minio/mc:latest`. If Docker Hub refuses to serve them, you need local copies or a replacement image.
-
-| Service | URL |
-| --- | --- |
-| Swagger UI | http://localhost:8081/docs |
-| Health check | http://localhost:8081/api/v1/healthcheck |
-| MinIO console | http://localhost:9111 |
-
-Stop with `make down`. Use `make down.v` to also delete the data.
-
-## Try it
-
-```sh
-API=http://localhost:8081/api/v1/usage
-
-# pick a seeded user id
-curl $API/users
-
-# record usage
-curl -X POST $API -H 'content-type: application/json' \
-  -d '{"userId":"<USER_ID>","eventType":"API_CALL","units":25}'
-
-# current usage, overage and amount due
-curl $API/<USER_ID>
-
-# request a report, then poll it with the returned id
-curl -X POST $API/reports/<USER_ID> -H 'content-type: application/json' \
-  -d '{"format":"CSV","startDate":"<ISO_DATE>","endDate":"<ISO_DATE>"}'
-curl $API/reports/status/<REPORT_ID>
-```
-
-## How metering works
-
-- Each usage event is stored in `usage_events`.
-- A per-user row in `user_usage_summaries` holds the running total for the period.
-- Amount due is `base fee + max(0, total units - included units) * overage rate`.
-- Closing a period writes a `billing_periods` record and resets the running total.
 
 ## Design decisions
 
-- **Running total next to the event log.** Reading the bill does not scan events. The increment happens in SQL, so concurrent increments do not overwrite each other. The cost: the event insert and the increment are not yet in one transaction, so the two can drift after a partial failure.
-- **Reports run through a queue.** The request returns at once with a report id. Failed jobs retry with exponential backoff, and the report row records status and error. The processor runs inside the API process, which keeps deployment small but means they scale together.
-- **Report files go to S3-compatible storage.** The API talks the S3 protocol, with MinIO for self-hosting. Clients download from storage, not through the API. Report objects are readable by anyone who has the URL, which is simple but not suitable for sensitive data.
-- **Redis favours durability.** The append-only file is synced on every write, so queued jobs survive a restart at the price of write throughput.
-- **One compose file for the whole stack.** The API waits for Postgres, Redis and MinIO health checks. Each service has CPU and memory limits. This targets a single host, not a cluster.
+- **Ingest is idempotent in the database.** `event_id` is unique per customer through an index, so retries from the sender are safe even when they race. The event insert and the running total share one transaction. A replay returns 200 with `duplicate: true`.
+- **Running totals next to the event log.** Reading the bill does not scan events. The price is a row lock per customer during ingest.
+- **Closing a period is two steps.** One transaction snapshots the totals and the plan prices into a pending invoice and claims its events. A queue worker then writes the line items and the file. The worker is safe to repeat, retries on failure, and unissued invoices are queued again on boot.
+- **Money is computed with integers.** Each invoice line is rounded half up to cents, and the total is the sum of the lines.
+- **Keys, not user ids.** The customer comes from the API key, never from the request. Keys are stored as SHA-256 hashes, which suits long random keys. Every route is protected unless marked public. Admin routes take a separate key from the environment.
+- **Plain S3 for files.** Only basic bucket and object calls are used. Objects stay private and downloads go through the API.
 
-## Current limits
+## Deploying
 
-- There is no authentication. The admin check on the billing endpoint looks at the role of the user id in the URL, not of the caller. Do not expose this API publicly.
-- Period close is calculated during the request. The billing queue consumer is a placeholder.
-- No payment provider is connected.
+Copy `.env.example` to `.env` and set your values. In production the server refuses to start with the local admin key or with demo seeding on.
+
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV=production` | Enables the key checks |
+| `ADMIN_API_KEY` | A long random value |
+| `SEED_DEMO=false` | No demo customers |
+| `DATABASE_URL` | Your Postgres |
+| `ALLOWED_URLS` | Browser origins allowed to call the API |
+
+### Cloudflare R2 or another S3 service
+
+Create a bucket, then set these. No code change is needed.
+
+```sh
+S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_BUCKET_ID=<bucket>
+S3_ACCESS_KEY=<access-key-id>
+S3_SECRET_KEY=<secret-access-key>
+```
+
+The compose file still starts the local storage container. It goes unused when `S3_ENDPOINT` points elsewhere.
+
+The deploy workflows in `.github/workflows` run only when triggered by hand.
 
 ## Tests
 
-Unit tests for the usage service, with the database, queue and storage mocked. With the stack running:
-
 ```sh
-docker exec billing_system_server pnpm test
+make test
 ```
+
+Starts a throwaway copy of the stack, runs the tests and removes it. Pricing math has unit tests. Duplicate rejection, auth and closing a period are tested over HTTP against the running service and its Postgres.
+
+## Current limits
+
+- Periods are closed by an admin call. There is no scheduler.
+- Events count toward the period that is open when they arrive.
+- No payment provider is connected.
+- One key per customer, with no rotation or revocation.
+- Plans are defined in the seed script, which rewrites them on boot.
+- Workers run inside the API process.
+- Deleting a customer's history leaves old files in storage.
+- TLS is left to a reverse proxy.
 
 ## Stack
 
-NestJS, TypeScript, Drizzle ORM, PostgreSQL, Redis, Bull, MinIO, Docker Compose.
+NestJS, TypeScript, Drizzle ORM, PostgreSQL, Redis, Bull, SeaweedFS, Docker Compose.
