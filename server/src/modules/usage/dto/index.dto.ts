@@ -1,7 +1,6 @@
 import {
   ApiProperty,
   IntersectionType,
-  PartialType,
   PickType,
 } from '@nestjs/swagger';
 import {
@@ -13,6 +12,7 @@ import {
   IsPositive,
   IsString,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
 
 // ========== Enums ==========
@@ -52,6 +52,15 @@ export class UsageEventEntity {
   @IsUUID()
   @IsNotEmpty()
   userId: string;
+
+  @ApiProperty({
+    example: 'evt_1042',
+    description: 'Idempotency key, unique per customer',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  event_id: string;
 
   @ApiProperty({ enum: UsageEventTypeValues, example: 'API_CALL' })
   @IsEnum(UsageEventTypeValues)
@@ -230,7 +239,6 @@ export class ReportStatusEntity {
 
 // ========== Derived DTOs ==========
 export class CreateUsageEventDto extends UsageEventEntity {}
-export class UpdateUsageEventDto extends PartialType(UsageEventEntity) {}
 
 export class ReportRequestBodyDto extends PickType(ReportRequestEntity, [
   'format',

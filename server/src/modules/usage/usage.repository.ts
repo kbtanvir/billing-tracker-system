@@ -12,7 +12,6 @@ import {
   CreateUsageEventDto,
   ReportRequestEntity,
   ReportStatusEntity,
-  UpdateUsageEventDto,
   UsageQuery,
 } from './dto/index.dto';
 
@@ -33,33 +32,60 @@ export class UsageRepository {
   }
 
   // ========== Usage Events ==========
-  async createUsageEvent(dto: CreateUsageEventDto & { userId: string }) {
-    const [event] = await this.db.conn
-      .insert(usageEvents)
-      .values({
-        userId: dto.userId,
-        eventType: dto.eventType,
-        units: dto.units.toString(), // Ensure numeric is stored as string
-        metadata: dto.metadata,
-        serviceId: dto.serviceId,
-      })
-      .returning();
+  /**
+   * Records an event and adds it to the running total in one transaction.
+   * A replayed event_id changes nothing.
+   */
+  async createUsageEvent(dto: CreateUsageEventDto) {
+    return await this.db.conn.transaction(async (tx) => {
+      await tx
+        .insert(userUsageSummaries)
+        .values({
+          userId: dto.userId,
+          totalUnits: '0',
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
+        })
+        .onConflictDoNothing();
 
-    // Update user usage summary after creating event
-    await this.incrementUserUsage(dto.userId, Number(dto.units));
+      const [inserted] = await tx
+        .insert(usageEvents)
+        .values({
+          userId: dto.userId,
+          eventId: dto.event_id,
+          eventType: dto.eventType,
+          units: dto.units.toString(),
+          metadata: dto.metadata,
+          serviceId: dto.serviceId,
+          // drizzle's insert types are unreliable with strictNullChecks off
+        } as any)
+        .onConflictDoNothing({
+          target: [usageEvents.userId, usageEvents.eventId],
+        })
+        .returning();
 
-    return event;
-  }
+      if (!inserted) {
+        const [existing] = await tx
+          .select()
+          .from(usageEvents)
+          .where(
+            and(
+              eq(usageEvents.userId, dto.userId),
+              eq(usageEvents.eventId, dto.event_id),
+            ),
+          );
+        return { ...existing, duplicate: true };
+      }
 
-  async updateUsageEvent(id: string, dto: UpdateUsageEventDto) {
-    return await this.db.conn
-      .update(usageEvents)
-      .set({
-        ...dto,
-        units: dto.units ? dto.units.toString() : undefined, // Handle numeric conversion
-      })
-      .where(eq(usageEvents.id, id))
-      .returning();
+      await tx
+        .update(userUsageSummaries)
+        .set({
+          totalUnits: sql`${userUsageSummaries.totalUnits} + ${inserted.units}`,
+        })
+        .where(eq(userUsageSummaries.userId, dto.userId));
+
+      return { ...inserted, duplicate: false };
+    });
   }
 
   async findUsageEvents(query: UsageQuery) {
@@ -195,38 +221,6 @@ export class UsageRepository {
           .execute();
       }
     });
-  }
-
-  private async ensureUserUsageSummaryExists(userId: string) {
-    const exists = await this.db.conn.query.userUsageSummaries.findFirst({
-      where: eq(userUsageSummaries.userId, userId),
-    });
-    const summary = await this.getUserUsageSummary(userId);
-
-    if (!exists) {
-      await this.db.conn
-        .insert(userUsageSummaries)
-        .values({
-          userId,
-          currentPeriodStart: summary.currentPeriodStart,
-          currentPeriodEnd: this.getNextPeriodEndDate(summary.currentPeriodEnd),
-          totalUnits: '0',
-        })
-        .execute();
-    }
-  }
-
-  async incrementUserUsage(userId: string, units: number) {
-    // Ensure user usage summary exists first
-    await this.ensureUserUsageSummaryExists(userId);
-
-    await this.db.conn
-      .update(userUsageSummaries)
-      .set({
-        totalUnits: sql`${userUsageSummaries.totalUnits} + ${units}`,
-      })
-      .where(eq(userUsageSummaries.userId, userId))
-      .execute();
   }
 
   // ========== Reports ==========

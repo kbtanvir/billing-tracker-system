@@ -10,8 +10,10 @@ import {
   Post,
   Query,
   Delete,
+  Res,
   StreamableFile,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   CreateUsageEventDto,
@@ -33,10 +35,16 @@ export class UsageController {
   }
 
   @Post()
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Submit a usage event' })
-  async createUsageEvent(@Body() dto: CreateUsageEventDto) {
-    return await this.usageService.createUsageEvent(dto);
+  @ApiOperation({
+    summary: 'Submit a usage event (201 new, 200 duplicate event_id)',
+  })
+  async createUsageEvent(
+    @Body() dto: CreateUsageEventDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const event = await this.usageService.createUsageEvent(dto);
+    res.status(event.duplicate ? HttpStatus.OK : HttpStatus.CREATED);
+    return event;
   }
 
   @Get(':userId')

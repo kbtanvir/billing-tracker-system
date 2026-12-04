@@ -131,6 +131,7 @@ describe('Complete Flow', () => {
     // 1. Submit a usage event
     const createEventDto: CreateUsageEventDto = {
       userId: TEST_USER_ID,
+      event_id: 'evt-1',
       eventType: 'API_CALL',
       units: 5,
       metadata: { endpoint: '/api/test', method: 'GET' },

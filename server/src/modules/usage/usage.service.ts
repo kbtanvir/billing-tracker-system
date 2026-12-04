@@ -11,7 +11,6 @@ import {
   ReportFormat,
   ReportRequestEntity,
   ReportStatusEntity,
-  UpdateUsageEventDto,
   UsageQuery,
 } from './dto/index.dto';
 import { UsageRepository } from './usage.repository';
@@ -42,27 +41,15 @@ export class UsageService {
       }
 
       // Create the usage event
-      const event = await this.repository.createUsageEvent({
-        ...dto,
-        userId,
-      });
+      const event = await this.repository.createUsageEvent(dto);
 
-      this.logger.log(`Created usage event for user ${userId}`);
+      this.logger.log(
+        `${event.duplicate ? 'Ignored duplicate' : 'Recorded'} event ${dto.event_id} for ${userId}`,
+      );
 
       return event;
     } catch (error: any) {
       this.logger.error(`Failed to create usage event: ${error.message}`);
-      throw error;
-    }
-  }
-
-  async updateUsageEvent(id: string, dto: UpdateUsageEventDto) {
-    try {
-      const updatedEvent = await this.repository.updateUsageEvent(id, dto);
-      this.logger.log(`Updated usage event ${id}`);
-      return updatedEvent;
-    } catch (error: any) {
-      this.logger.error(`Failed to update usage event: ${error.message}`);
       throw error;
     }
   }

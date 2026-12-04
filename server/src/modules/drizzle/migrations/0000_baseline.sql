@@ -51,13 +51,13 @@ CREATE TABLE IF NOT EXISTS "reports" (
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "usage_events" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" uuid,
-	"event_type" "usage_event_type",
-	"units" numeric(15, 2),
+	"user_id" uuid NOT NULL,
+	"event_id" text NOT NULL,
+	"event_type" "usage_event_type" NOT NULL,
+	"units" numeric(15, 2) NOT NULL,
 	"timestamp" timestamp DEFAULT now(),
 	"metadata" jsonb,
-	"service_id" text,
-	"is_billed" boolean
+	"service_id" text
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "user_usage_summaries" (
@@ -111,3 +111,5 @@ DO $$ BEGIN
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "usage_events_user_event_id" ON "usage_events" USING btree ("user_id","event_id");

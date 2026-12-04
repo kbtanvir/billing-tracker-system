@@ -8,6 +8,7 @@ import {
   pgTableCreator,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -56,18 +57,28 @@ export const users = createTable('user', {
 });
 
 // Usage Events - Core table for tracking usage
-export const usageEvents = createTable('usage_events', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id').references(() => users.id, {
-    onDelete: 'cascade',
+export const usageEvents = createTable(
+  'usage_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // idempotency key chosen by the sender
+    eventId: text('event_id').notNull(),
+    eventType: usageEventTypeEnum('event_type').notNull(),
+    units: numeric('units', { precision: 15, scale: 2 }).notNull(),
+    timestamp: timestamp('timestamp').defaultNow(),
+    metadata: jsonb('metadata'),
+    serviceId: text('service_id'),
+  },
+  (table) => ({
+    eventIdPerCustomer: uniqueIndex('usage_events_user_event_id').on(
+      table.userId,
+      table.eventId,
+    ),
   }),
-  eventType: usageEventTypeEnum('event_type'),
-  units: numeric('units', { precision: 15, scale: 2 }),
-  timestamp: timestamp('timestamp').defaultNow(),
-  metadata: jsonb('metadata'),
-  serviceId: text('service_id'),
-  isBilled: boolean('is_billed'),
-});
+);
 
 // User Usage Summary (Materialized view alternative)
 export const userUsageSummaries = createTable('user_usage_summaries', {
