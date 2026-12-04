@@ -16,7 +16,6 @@ import { useContainer } from 'class-validator';
 import { AppModule } from './app.module';
 import { corsOptions } from './config/cors.config';
 import { ConfigService } from './modules/config/config.service';
-import { RedisService } from './modules/redis/redis.service';
 import { setupSwagger } from './swagger';
 
 async function bootstrap() {
@@ -25,9 +24,7 @@ async function bootstrap() {
     rawBody: true,
   });
 
-  const redisService = app.get(RedisService);
-
-  app.enableCors(corsOptions(redisService));
+  app.enableCors(corsOptions());
 
   useContainer(app.select(AppModule), { fallbackOnErrors: true });
 
