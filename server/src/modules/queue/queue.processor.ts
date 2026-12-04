@@ -15,7 +15,7 @@ export class ReportProcessor {
   async handleReportGeneration(
     job: Job<{
       reportId: string;
-      userId: string;
+      customerId: string;
       format: ReportFormat;
       startDate?: Date;
       endDate?: Date;
@@ -42,10 +42,10 @@ export class BillingProcessor {
   constructor(private readonly usageRepository: UsageRepository) {}
 
   @Process('process-billing-period')
-  async handleBillingPeriod(job: Job<{ userId: string }>) {
+  async handleBillingPeriod(job: Job<{ customerId: string }>) {
     try {
       this.logger.log(
-        `Starting billing processing job ${job.id} for user ${job.data.userId}`,
+        `Starting billing processing job ${job.id} for customer ${job.data.customerId}`,
       );
       return true;
     } catch (error: any) {

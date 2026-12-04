@@ -10,7 +10,11 @@ export function setupSwagger(app: INestApplication) {
     .setTitle('API')
     .setDescription('API docs')
     .setVersion('1.0')
-    .addBearerAuth()
+    .addApiKey({ type: 'apiKey', in: 'header', name: 'x-api-key' }, 'api-key')
+    .addApiKey(
+      { type: 'apiKey', in: 'header', name: 'x-admin-key' },
+      'admin-key',
+    )
     .build();
 
   const document = SwaggerModule.createDocument(app, options);

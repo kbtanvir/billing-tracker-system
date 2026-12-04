@@ -6,6 +6,7 @@ import {
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   Max,
   ValidateBy,
   IsNotEmpty,
@@ -60,14 +61,6 @@ const IsWholeWhenTokens = () =>
 // ========== Core Entities ==========
 export class UsageEventEntity {
   @ApiProperty({
-    description: 'User ID',
-    example: '95b347fc-e6e9-4753-b4a5-b617f4cc5211',
-  })
-  @IsUUID()
-  @IsNotEmpty()
-  userId: string;
-
-  @ApiProperty({
     example: 'evt_1042',
     description: 'Idempotency key, unique per customer',
   })
@@ -106,11 +99,11 @@ export class UsageEventEntity {
   serviceId?: string;
 }
 
-export class UserUsageSummaryEntity {
+export class CustomerUsageSummaryEntity {
   @ApiProperty({ example: '95b347fc-e6e9-4753-b4a5-b617f4cc5211' })
   @IsUUID()
   @IsNotEmpty()
-  userId: string;
+  customerId: string;
 
   @ApiProperty({ example: '2023-08-01T00:00:00Z' })
   @IsDateString()
@@ -173,19 +166,6 @@ export class BillingDetailsEntity {
 }
 
 export class ReportRequestEntity {
-  @ApiProperty({
-    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-    required: false,
-  })
-  @IsString()
-  @IsOptional()
-  jobId?: string;
-
-  @ApiProperty({ example: '95b347fc-e6e9-4753-b4a5-b617f4cc5211' })
-  @IsUUID()
-  @IsNotEmpty()
-  userId: string;
-
   @ApiProperty({ enum: ReportFormatValues })
   @IsEnum(ReportFormatValues)
   @IsNotEmpty()
@@ -210,7 +190,7 @@ export class ReportStatusEntity {
   })
   @IsUUID()
   @IsOptional()
-  userId?: string;
+  customerId?: string;
 
   @ApiProperty({
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
@@ -260,24 +240,31 @@ export class ReportStatusEntity {
 // ========== Derived DTOs ==========
 export class CreateUsageEventDto extends UsageEventEntity {}
 
+export class CreateCustomerDto {
+  @ApiProperty({ example: 'Acme AI' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name: string;
+
+  @ApiProperty({ enum: ['FREE', 'BASIC', 'PRO'], example: 'BASIC' })
+  @IsIn(['FREE', 'BASIC', 'PRO'])
+  plan: PricingTier;
+}
+
 export class ReportRequestBodyDto extends PickType(ReportRequestEntity, [
   'format',
   'startDate',
   'endDate',
 ] as const) {}
 
-export class GetUserUsageResponse extends IntersectionType(
-  UserUsageSummaryEntity,
+export class GetCustomerUsageResponse extends IntersectionType(
+  CustomerUsageSummaryEntity,
   BillingDetailsEntity,
 ) {}
 
 // ========== Filter/Query DTOs ==========
 export class UsageFilterEntity {
-  @ApiProperty({ required: false })
-  @IsUUID()
-  @IsOptional()
-  userId?: string;
-
   @ApiProperty({ enum: UsageEventTypeValues, required: false })
   @IsEnum(UsageEventTypeValues)
   @IsOptional()
@@ -285,16 +272,16 @@ export class UsageFilterEntity {
 
   @ApiProperty({ example: new Date(Date.now()).toISOString(), required: false })
   @IsDateString()
-  @IsNotEmpty()
-  startDate: string;
+  @IsOptional()
+  startDate?: string;
 
   @ApiProperty({
     example: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
     required: false,
   })
   @IsDateString()
-  @IsNotEmpty()
-  endDate: string;
+  @IsOptional()
+  endDate?: string;
 }
 
 export class PaginationEntity {

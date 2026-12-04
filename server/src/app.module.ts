@@ -16,8 +16,7 @@ import { DrizzleModule } from './modules/drizzle/drizzle.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { S3Module } from './modules/s3/s3.module';
 import { UsageModule } from './modules/usage/usage.module';
-import { RolesGuard } from './guards/roles.guard';
-import { UserRepository } from './modules/usage/users.repository';
+import { ApiKeyGuard } from './auth/api-key.guard';
 
 @Module({
   imports: [
@@ -39,14 +38,13 @@ import { UserRepository } from './modules/usage/users.repository';
   ],
   controllers: [AppController],
   providers: [
-    UserRepository,
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
-    },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ApiKeyGuard,
     },
   ],
 })

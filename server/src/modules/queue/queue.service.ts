@@ -53,7 +53,7 @@ export class QueueService implements OnModuleInit {
   // ========== Report Generation ==========
   async addReportJob(payload: {
     reportId: string;
-    userId: string;
+    customerId: string;
     format: ReportFormat;
     startDate?: Date;
     endDate?: Date;
@@ -68,16 +68,16 @@ export class QueueService implements OnModuleInit {
       removeOnFail: true,
     });
 
-    this.logger.log(`Report job ${job.id} queued for user ${payload.userId}`);
+    this.logger.log(`Report job ${job.id} queued for customer ${payload.customerId}`);
 
     return { jobId: job.id };
   }
 
   // ========== Billing Processing ==========
-  async addBillingPeriodJob(userId: string) {
+  async addBillingPeriodJob(customerId: string) {
     const job = await this.billingQueue.add(
       'process-billing-period',
-      { userId },
+      { customerId },
       {
         attempts: 5,
         backoff: 30000, // 30s between retries
@@ -85,7 +85,7 @@ export class QueueService implements OnModuleInit {
       },
     );
 
-    this.logger.log(`Billing job ${job.id} queued for user ${userId}`);
+    this.logger.log(`Billing job ${job.id} queued for customer ${customerId}`);
     return job.id;
   }
 

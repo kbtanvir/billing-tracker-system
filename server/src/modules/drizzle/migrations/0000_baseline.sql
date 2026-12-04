@@ -12,7 +12,7 @@ END $$;
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "billing_periods" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" uuid,
+	"customer_id" uuid,
 	"start_date" timestamp,
 	"end_date" timestamp,
 	"total_units" numeric(15, 2),
@@ -38,9 +38,27 @@ CREATE TABLE IF NOT EXISTS "billing_plans" (
 	CONSTRAINT "billing_plans_tier_unique" UNIQUE("tier")
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "usage_summaries" (
+	"customer_id" uuid PRIMARY KEY NOT NULL,
+	"current_period_start" timestamp NOT NULL,
+	"current_period_end" timestamp NOT NULL,
+	"total_units" numeric(15, 2) NOT NULL,
+	"total_tokens" numeric(20, 0) DEFAULT '0' NOT NULL,
+	"last_updated" timestamp
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "customers" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"name" text NOT NULL,
+	"plan" "pricing_tier" NOT NULL,
+	"api_key_hash" text NOT NULL,
+	"created_at" timestamp DEFAULT now(),
+	CONSTRAINT "customers_api_key_hash_unique" UNIQUE("api_key_hash")
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "reports" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" uuid,
+	"customer_id" uuid,
 	"jobId" text,
 	"status" text DEFAULT 'PENDING',
 	"format" text DEFAULT 'PDF',
@@ -54,7 +72,7 @@ CREATE TABLE IF NOT EXISTS "reports" (
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "usage_events" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" uuid NOT NULL,
+	"customer_id" uuid NOT NULL,
 	"event_id" text NOT NULL,
 	"event_type" "usage_event_type" NOT NULL,
 	"units" numeric(15, 2) NOT NULL,
@@ -63,57 +81,28 @@ CREATE TABLE IF NOT EXISTS "usage_events" (
 	"service_id" text
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "user_usage_summaries" (
-	"user_id" uuid PRIMARY KEY NOT NULL,
-	"current_period_start" timestamp NOT NULL,
-	"current_period_end" timestamp NOT NULL,
-	"total_units" numeric(15, 2) NOT NULL,
-	"total_tokens" numeric(20, 0) DEFAULT '0' NOT NULL,
-	"last_updated" timestamp
-);
---> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "user" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"email" text,
-	"first_name" text,
-	"last_name" text,
-	"password" text,
-	"created_at" timestamp DEFAULT now(),
-	"updated_at" timestamp,
-	"role_id" text,
-	"status" text,
-	"is_verified" boolean,
-	"is_banned" boolean,
-	"is_deleted" boolean,
-	"fullname" text,
-	"customer_id" text,
-	"image" varchar(255),
-	"current_billing_plan" "pricing_tier",
-	CONSTRAINT "user_email_unique" UNIQUE("email")
-);
---> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "billing_periods" ADD CONSTRAINT "billing_periods_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+ ALTER TABLE "billing_periods" ADD CONSTRAINT "billing_periods_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
 --> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "reports" ADD CONSTRAINT "reports_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+ ALTER TABLE "usage_summaries" ADD CONSTRAINT "usage_summaries_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
 --> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "usage_events" ADD CONSTRAINT "usage_events_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+ ALTER TABLE "reports" ADD CONSTRAINT "reports_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
 --> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "user_usage_summaries" ADD CONSTRAINT "user_usage_summaries_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;
+ ALTER TABLE "usage_events" ADD CONSTRAINT "usage_events_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
 --> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "usage_events_user_event_id" ON "usage_events" USING btree ("user_id","event_id");
+CREATE UNIQUE INDEX IF NOT EXISTS "usage_events_customer_event_id" ON "usage_events" USING btree ("customer_id","event_id");

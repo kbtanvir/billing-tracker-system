@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, between, eq, gte, lte, sql } from 'drizzle-orm';
 import { DrizzleService } from '../drizzle/drizzle.service';
 import {
@@ -6,7 +6,7 @@ import {
   billingPlans,
   reports,
   usageEvents,
-  userUsageSummaries,
+  customerUsageSummaries,
 } from '../drizzle/schema';
 import {
   CreateUsageEventDto,
@@ -37,12 +37,12 @@ export class UsageRepository {
    * Records an event and adds it to the running total in one transaction.
    * A replayed event_id changes nothing.
    */
-  async createUsageEvent(dto: CreateUsageEventDto) {
+  async createUsageEvent(customerId: string, dto: CreateUsageEventDto) {
     return await this.db.conn.transaction(async (tx) => {
       await tx
-        .insert(userUsageSummaries)
+        .insert(customerUsageSummaries)
         .values({
-          userId: dto.userId,
+          customerId,
           totalUnits: '0',
           currentPeriodStart: new Date(),
           currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
@@ -52,7 +52,7 @@ export class UsageRepository {
       const [inserted] = await tx
         .insert(usageEvents)
         .values({
-          userId: dto.userId,
+          customerId,
           eventId: dto.event_id,
           eventType: dto.eventType,
           units: dto.units.toString(),
@@ -61,7 +61,7 @@ export class UsageRepository {
           // drizzle's insert types are unreliable with strictNullChecks off
         } as any)
         .onConflictDoNothing({
-          target: [usageEvents.userId, usageEvents.eventId],
+          target: [usageEvents.customerId, usageEvents.eventId],
         })
         .returning();
 
@@ -71,7 +71,7 @@ export class UsageRepository {
           .from(usageEvents)
           .where(
             and(
-              eq(usageEvents.userId, dto.userId),
+              eq(usageEvents.customerId, customerId),
               eq(usageEvents.eventId, dto.event_id),
             ),
           );
@@ -81,26 +81,24 @@ export class UsageRepository {
       // tokens are priced per million and totalled apart from other units
       const column =
         inserted.eventType === 'TOKENS'
-          ? userUsageSummaries.totalTokens
-          : userUsageSummaries.totalUnits;
+          ? customerUsageSummaries.totalTokens
+          : customerUsageSummaries.totalUnits;
       await tx
-        .update(userUsageSummaries)
+        .update(customerUsageSummaries)
         .set({
           [inserted.eventType === 'TOKENS' ? 'totalTokens' : 'totalUnits']:
             sql`${column} + ${inserted.units}`,
         })
-        .where(eq(userUsageSummaries.userId, dto.userId));
+        .where(eq(customerUsageSummaries.customerId, customerId));
 
       return { ...inserted, duplicate: false };
     });
   }
 
-  async findUsageEvents(query: UsageQuery) {
+  async findUsageEvents(query: UsageQuery & { customerId: string }) {
     const conditions = [];
 
-    if (query.userId) {
-      conditions.push(eq(usageEvents.userId, query.userId));
-    }
+    conditions.push(eq(usageEvents.customerId, query.customerId));
 
     if (query.eventType) {
       conditions.push(eq(usageEvents.eventType, query.eventType));
@@ -132,19 +130,15 @@ export class UsageRepository {
   }
 
   // ========== User Usage Summary ==========
-  async getUserUsageSummary(userId: string) {
-    const summary = await this.db.conn.query.userUsageSummaries.findFirst({
-      where: eq(userUsageSummaries.userId, userId),
+  async getCustomerUsageSummary(customerId: string) {
+    const summary = await this.db.conn.query.customerUsageSummaries.findFirst({
+      where: eq(customerUsageSummaries.customerId, customerId),
       with: {
-        user: {
-          columns: {
-            currentBillingPlan: true,
-          },
-        },
+        customer: { columns: { plan: true } },
       },
     });
     const report = await this.db.conn.query.reports.findFirst({
-      where: eq(reports.userId, userId),
+      where: eq(reports.customerId, customerId),
     });
 
     if (!summary) {
@@ -152,7 +146,7 @@ export class UsageRepository {
     }
 
     const billingPlan = await this.db.conn.query.billingPlans.findFirst({
-      where: eq(billingPlans.tier, summary.user.currentBillingPlan),
+      where: eq(billingPlans.tier, summary.customer.plan),
     });
 
     if (!billingPlan) {
@@ -165,12 +159,12 @@ export class UsageRepository {
     });
 
     return {
-      userId: summary.userId,
+      customerId: summary.customerId,
       currentPeriodStart: summary.currentPeriodStart,
       currentPeriodEnd: summary.currentPeriodEnd,
       totalUnits: Number(summary.totalUnits),
       totalTokens: Number(summary.totalTokens),
-      currentBillingPlan: summary.user.currentBillingPlan as any,
+      currentBillingPlan: summary.customer.plan as any,
       includedUnits: billingPlan.includedUnits || 0,
       overageRate: Number(billingPlan.overageRate) || 0,
       includedTokens: billingPlan.includedTokens,
@@ -180,45 +174,45 @@ export class UsageRepository {
     };
   }
 
-  async resetUsageSummary(userId: string) {
+  async resetUsageSummary(customerId: string) {
     // Start a transaction to ensure all operations succeed or fail together
     await this.db.conn.transaction(async (tx) => {
       // Delete all usage events for the user
       await tx
         .delete(usageEvents)
-        .where(eq(usageEvents.userId, userId))
+        .where(eq(usageEvents.customerId, customerId))
         .execute();
 
       // Delete all reports for the user
-      await tx.delete(reports).where(eq(reports.userId, userId)).execute();
+      await tx.delete(reports).where(eq(reports.customerId, customerId)).execute();
 
       await tx
         .delete(billingPeriods)
-        .where(eq(reports.userId, userId))
+        .where(eq(reports.customerId, customerId))
         .execute();
 
       // Reset the user's usage summary
-      const summary = await tx.query.userUsageSummaries.findFirst({
-        where: eq(userUsageSummaries.userId, userId),
+      const summary = await tx.query.customerUsageSummaries.findFirst({
+        where: eq(customerUsageSummaries.customerId, customerId),
       });
 
       if (summary) {
         await tx
-          .update(userUsageSummaries)
+          .update(customerUsageSummaries)
           .set({
             totalUnits: '0',
             totalTokens: '0',
             currentPeriodStart: new Date(), // reset to current date
             currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
           } as any)
-          .where(eq(userUsageSummaries.userId, userId))
+          .where(eq(customerUsageSummaries.customerId, customerId))
           .execute();
       } else {
         // Create a new summary if one doesn't exist
         await tx
-          .insert(userUsageSummaries)
+          .insert(customerUsageSummaries)
           .values({
-            userId,
+            customerId,
             totalUnits: '0',
             currentPeriodStart: new Date(),
             currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
@@ -229,8 +223,8 @@ export class UsageRepository {
   }
 
   // ========== Reports ==========
-  async createReportJob(dto: ReportRequestEntity) {
-    const [report] = await this.db.conn.insert(reports).values(dto).returning();
+  async createReportJob(dto: ReportRequestEntity & { customerId: string }) {
+    const [report] = await this.db.conn.insert(reports).values(dto as any).returning();
 
     return report;
   }
@@ -241,7 +235,7 @@ export class UsageRepository {
     });
 
     if (!report) {
-      throw new Error('Report not found');
+      throw new NotFoundException('Report not found');
     }
 
     return report;
@@ -264,8 +258,8 @@ export class UsageRepository {
   }
 
   // ========== Billing Periods ==========
-  async createBillingPeriod(userId: string) {
-    const summary = await this.getUserUsageSummary(userId);
+  async createBillingPeriod(customerId: string) {
+    const summary = await this.getCustomerUsageSummary(customerId);
     const billingPlan = await this.db.conn.query.billingPlans.findFirst({
       where: eq(billingPlans.tier, summary.currentBillingPlan),
     });
@@ -277,7 +271,7 @@ export class UsageRepository {
     const [period] = await this.db.conn
       .insert(billingPeriods)
       .values({
-        userId,
+        customerId,
         startDate: summary.currentPeriodStart,
         endDate: summary.currentPeriodEnd,
         totalUnits: summary.totalUnits.toString(),
@@ -290,14 +284,14 @@ export class UsageRepository {
 
     // Reset usage for new period
     await this.db.conn
-      .update(userUsageSummaries)
+      .update(customerUsageSummaries)
       .set({
         currentPeriodStart: summary.currentPeriodEnd,
         currentPeriodEnd: this.getNextPeriodEndDate(summary.currentPeriodEnd),
         totalUnits: '0',
         totalTokens: '0',
       } as any)
-      .where(eq(userUsageSummaries.userId, userId))
+      .where(eq(customerUsageSummaries.customerId, customerId))
       .execute();
 
     return {
@@ -325,27 +319,5 @@ export class UsageRepository {
     // Set to last moment of the day
     endDate.setHours(23, 59, 59, 999);
     return endDate;
-  }
-  // ========== Additional Helper Methods ==========
-  async getUserById(userId: string) {
-    return await this.db.conn.query.users.findFirst({
-      where: (users, { eq }) => eq(users.id, userId),
-    });
-  }
-
-  async getBillingPlanByTier(tier: string) {
-    return await this.db.conn.query.billingPlans.findFirst({
-      where: eq(billingPlans.tier, tier as any),
-    });
-  }
-
-  // Method to get user reports
-  async getUserReports(userId: string, limit = 10, offset = 0) {
-    return await this.db.conn.query.reports.findMany({
-      where: eq(reports.userId, userId),
-      limit,
-      offset,
-      orderBy: (reports, { desc }) => [desc(reports.createdAt)],
-    });
   }
 }

@@ -37,24 +37,13 @@ export const usageEventTypeEnum = pgEnum('usage_event_type', [
 
 export const createTable = pgTableCreator((name) => `${name}`);
 
-// Users table (existing)
-export const users = createTable('user', {
+// A customer organisation. It authenticates with an API key, stored hashed.
+export const customers = createTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(),
-  email: text('email').unique(),
-  firstName: text('first_name'),
-  lastName: text('last_name'),
-  password: text('password'),
+  name: text('name').notNull(),
+  plan: pricingTierEnum('plan').notNull(),
+  apiKeyHash: text('api_key_hash').notNull().unique(),
   createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').$onUpdate(() => new Date()),
-  roleId: text('role_id'),
-  status: text('status'),
-  emailVerified: boolean('is_verified'),
-  isBanned: boolean('is_banned'),
-  isDeleted: boolean('is_deleted'),
-  fullname: text('fullname'),
-  customerId: text('customer_id'),
-  image: varchar('image', { length: 255 }),
-  currentBillingPlan: pricingTierEnum('current_billing_plan'),
 });
 
 // Usage Events - Core table for tracking usage
@@ -62,9 +51,9 @@ export const usageEvents = createTable(
   'usage_events',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    userId: uuid('user_id')
+    customerId: uuid('customer_id')
       .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+      .references(() => customers.id, { onDelete: 'cascade' }),
     // idempotency key chosen by the sender
     eventId: text('event_id').notNull(),
     eventType: usageEventTypeEnum('event_type').notNull(),
@@ -74,18 +63,18 @@ export const usageEvents = createTable(
     serviceId: text('service_id'),
   },
   (table) => ({
-    eventIdPerCustomer: uniqueIndex('usage_events_user_event_id').on(
-      table.userId,
+    eventIdPerCustomer: uniqueIndex('usage_events_customer_event_id').on(
+      table.customerId,
       table.eventId,
     ),
   }),
 );
 
 // User Usage Summary (Materialized view alternative)
-export const userUsageSummaries = createTable('user_usage_summaries', {
-  userId: uuid('user_id')
+export const customerUsageSummaries = createTable('usage_summaries', {
+  customerId: uuid('customer_id')
     .primaryKey()
-    .references(() => users.id, {
+    .references(() => customers.id, {
       onDelete: 'cascade',
     }),
   currentPeriodStart: timestamp('current_period_start').notNull(),
@@ -118,7 +107,7 @@ export const billingPlans = createTable('billing_plans', {
 
 export const reports = createTable('reports', {
   id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id').references(() => users.id, {
+  customerId: uuid('customer_id').references(() => customers.id, {
     onDelete: 'cascade',
   }),
   jobId: text('jobId'),
@@ -135,7 +124,7 @@ export const reports = createTable('reports', {
 // Billing Periods
 export const billingPeriods = createTable('billing_periods', {
   id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id').references(() => users.id, {
+  customerId: uuid('customer_id').references(() => customers.id, {
     onDelete: 'cascade',
   }),
   startDate: timestamp('start_date'),
@@ -150,47 +139,43 @@ export const billingPeriods = createTable('billing_periods', {
 });
 
 // ===== Relations =====
-export const usersRelations = relations(users, ({ one, many }) => ({
+export const customersRelations = relations(customers, ({ one, many }) => ({
   usageEvents: many(usageEvents),
-  usageSummary: one(userUsageSummaries, {
-    fields: [users.id],
-    references: [userUsageSummaries.userId],
+  usageSummary: one(customerUsageSummaries, {
+    fields: [customers.id],
+    references: [customerUsageSummaries.customerId],
   }),
   reports: many(reports),
   billingPeriods: many(billingPeriods),
-  billingPlan: one(billingPlans, {
-    fields: [users.currentBillingPlan],
-    references: [billingPlans.tier],
-  }),
 }));
 
 export const usageEventsRelations = relations(usageEvents, ({ one }) => ({
-  user: one(users, {
-    fields: [usageEvents.userId],
-    references: [users.id],
+  customer: one(customers, {
+    fields: [usageEvents.customerId],
+    references: [customers.id],
   }),
 }));
 
-export const userUsageSummariesRelations = relations(
-  userUsageSummaries,
+export const customerUsageSummariesRelations = relations(
+  customerUsageSummaries,
   ({ one }) => ({
-    user: one(users, {
-      fields: [userUsageSummaries.userId],
-      references: [users.id],
+    customer: one(customers, {
+      fields: [customerUsageSummaries.customerId],
+      references: [customers.id],
     }),
   }),
 );
 
 export const reportsRelations = relations(reports, ({ one }) => ({
-  user: one(users, {
-    fields: [reports.userId],
-    references: [users.id],
+  customer: one(customers, {
+    fields: [reports.customerId],
+    references: [customers.id],
   }),
 }));
 
 export const billingPeriodsRelations = relations(billingPeriods, ({ one }) => ({
-  user: one(users, {
-    fields: [billingPeriods.userId],
-    references: [users.id],
+  customer: one(customers, {
+    fields: [billingPeriods.customerId],
+    references: [customers.id],
   }),
 }));

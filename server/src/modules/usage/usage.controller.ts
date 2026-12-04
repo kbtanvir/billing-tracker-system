@@ -1,105 +1,108 @@
-import { Roles } from '@app/common/decorators/roles.decorator';
-import { UserRole } from '@app/common/enum';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
-  Delete,
   Res,
   StreamableFile,
 } from '@nestjs/common';
+import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { AdminOnly, CustomerId } from '../../auth/decorators';
 import {
   CreateUsageEventDto,
   ReportRequestBodyDto,
   UsageQuery,
 } from './dto/index.dto';
 import { UsageService } from './usage.service';
-import { Throttle } from '@nestjs/throttler';
 
 @ApiTags('Usage')
+@ApiSecurity('api-key')
 @Controller('v1/usage')
 export class UsageController {
   constructor(private readonly usageService: UsageService) {}
-
-  @Get('users')
-  @ApiOperation({ summary: 'Get users' })
-  async getAllUsers() {
-    return await this.usageService.getAll();
-  }
 
   @Post()
   @ApiOperation({
     summary: 'Submit a usage event (201 new, 200 duplicate event_id)',
   })
   async createUsageEvent(
+    @CustomerId() customerId: string,
     @Body() dto: CreateUsageEventDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const event = await this.usageService.createUsageEvent(dto);
+    const event = await this.usageService.createUsageEvent(customerId, dto);
     res.status(event.duplicate ? HttpStatus.OK : HttpStatus.CREATED);
     return event;
   }
 
-  @Get(':userId')
-  @ApiOperation({ summary: 'Get current usage and billing information' })
-  async getUserUsage(@Param('userId') userId: string) {
-    return await this.usageService.getUserUsageSummary(userId);
-  }
-
-  @Delete(':userId')
-  @ApiOperation({ summary: 'Get current usage and billing information' })
-  async resetUsage(@Param('userId') userId: string) {
-    return await this.usageService.resetUsageSummary(userId);
-  }
-
   @Get()
   @ApiOperation({ summary: 'Query usage events' })
-  async queryUsageEvents(@Query() query: UsageQuery) {
-    return await this.usageService.getUsageEvents(query);
+  queryUsageEvents(
+    @CustomerId() customerId: string,
+    @Query() query: UsageQuery,
+  ) {
+    return this.usageService.getUsageEvents(customerId, query);
   }
 
-  @Post('reports/:userId')
+  @Get('summary')
+  @ApiOperation({ summary: 'Current period usage and amount due' })
+  getSummary(@CustomerId() customerId: string) {
+    return this.usageService.getUsageSummary(customerId);
+  }
+
+  @Post('reports')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Generate a usage report (async)' })
-  async generateReport(
-    @Param('userId') userId: string,
+  generateReport(
+    @CustomerId() customerId: string,
     @Body() dto: ReportRequestBodyDto,
   ) {
-    return await this.usageService.generateReport({
-      ...dto,
-      userId,
-    });
+    return this.usageService.generateReport(customerId, dto);
   }
 
-  @Get('reports/status/:reportId')
-  @ApiOperation({ summary: 'Check report generation status' })
-  async getReportStatus(@Param('reportId') id: string) {
-    return await this.usageService.getReportStatus(id);
+  @Get('reports/:reportId')
+  @ApiOperation({ summary: 'Check report status' })
+  getReport(
+    @CustomerId() customerId: string,
+    @Param('reportId', ParseUUIDPipe) id: string,
+  ) {
+    return this.usageService.getReport(customerId, id);
   }
 
   @Get('reports/:reportId/download')
   @ApiOperation({ summary: 'Download a finished report' })
-  async downloadReport(@Param('reportId') id: string) {
-    const file = await this.usageService.downloadReport(id);
+  async downloadReport(
+    @CustomerId() customerId: string,
+    @Param('reportId', ParseUUIDPipe) id: string,
+  ) {
+    const file = await this.usageService.downloadReport(customerId, id);
     return new StreamableFile(file.body, {
       type: file.contentType,
       disposition: `attachment; filename="${file.filename}"`,
     });
   }
 
+  @Delete(':customerId')
+  @AdminOnly()
+  @ApiOperation({ summary: 'Delete a customer\'s usage history (admin)' })
+  resetUsage(@Param('customerId', ParseUUIDPipe) customerId: string) {
+    return this.usageService.resetUsageSummary(customerId);
+  }
+
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @Post('billing/:userId')
-  @Roles(UserRole.ADMIN)
+  @Post('billing/:customerId')
+  @AdminOnly()
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: 'Process monthly billing (admin only)' })
-  async processBilling(@Param('userId') userId: string) {
-    return await this.usageService.generateMonthlyBilling(userId);
+  @ApiOperation({ summary: 'Close the billing period (admin)' })
+  processBilling(@Param('customerId', ParseUUIDPipe) customerId: string) {
+    return this.usageService.generateMonthlyBilling(customerId);
   }
 }
