@@ -4,6 +4,21 @@ import { toCsv } from './csv';
 import { InvoiceRepository } from './invoice.repository';
 import { invoiceLinesFor, Plan } from './pricing';
 
+/** Numeric columns leave the API as numbers, whatever the driver returns. */
+function toView(invoice: any) {
+  return {
+    ...invoice,
+    totalUnits: Number(invoice.totalUnits),
+    totalTokens: Number(invoice.totalTokens),
+    totalAmount: Number(invoice.totalAmount),
+    lines: invoice.lines?.map((line: any) => ({
+      ...line,
+      quantity: line.quantity === null ? null : Number(line.quantity),
+      amount: Number(line.amount),
+    })),
+  };
+}
+
 @Injectable()
 export class InvoiceService {
   private readonly logger = new Logger(InvoiceService.name);
@@ -41,11 +56,16 @@ export class InvoiceService {
     this.logger.log(`Issued invoice ${invoice.id}`);
   }
 
-  list(customerId: string) {
-    return this.repository.findByCustomer(customerId);
+  async list(customerId: string) {
+    const rows = await this.repository.findByCustomer(customerId);
+    return rows.map(toView);
   }
 
   async get(customerId: string, invoiceId: string) {
+    return toView(await this.owned(customerId, invoiceId));
+  }
+
+  private async owned(customerId: string, invoiceId: string) {
     const invoice = await this.repository.findById(invoiceId);
     if (invoice.customerId !== customerId) {
       throw new NotFoundException('Invoice not found');
@@ -54,7 +74,7 @@ export class InvoiceService {
   }
 
   async download(customerId: string, invoiceId: string) {
-    const invoice = await this.get(customerId, invoiceId);
+    const invoice = await this.owned(customerId, invoiceId);
     if (invoice.status !== 'ISSUED') {
       throw new NotFoundException('Invoice file is not ready');
     }
