@@ -148,7 +148,7 @@ export class UsageRepository {
     const summary = await this.db.conn.query.customerUsageSummaries.findFirst({
       where: eq(customerUsageSummaries.customerId, customerId),
       with: {
-        customer: { columns: { plan: true } },
+        customer: { columns: { plan: true, name: true } },
       },
     });
     const report = await this.db.conn.query.reports.findFirst({
@@ -174,6 +174,7 @@ export class UsageRepository {
 
     return {
       customerId: summary.customerId,
+      customerName: summary.customer.name,
       currentPeriodStart: summary.currentPeriodStart,
       currentPeriodEnd: summary.currentPeriodEnd,
       totalUnits: Number(summary.totalUnits),

@@ -61,7 +61,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:postgres@db:5432/billing}
       REDIS_HOST: redis
       REDIS_PORT: "6377"
-      ALLOWED_URLS: ${ALLOWED_URLS:-http://localhost:8082}
+      ALLOWED_URLS: ${ALLOWED_URLS:-http://localhost:${DEMO_PORT:-8082},http://127.0.0.1:${DEMO_PORT:-8082}}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:8333}
       S3_REGION: ${S3_REGION:-auto}
       S3_BUCKET_ID: ${S3_BUCKET_ID:-billing}
@@ -80,6 +80,19 @@ services:
         condition: service_healthy
       storage:
         condition: service_healthy
+
+  demo:
+    <<: *defaults
+    image: node:18-alpine
+    command: ["node", "/demo/serve.js"]
+    volumes:
+      - ./demo:/demo:ro
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8082}:8082"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 3s
+      retries: 20
 
 volumes:
   pg_data:
