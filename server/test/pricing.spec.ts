@@ -50,4 +50,25 @@ describe('pricing', () => {
       .reduce((cents, line) => cents + Math.round(line.amount * 100), 0);
     expect(sum).toBe(Math.round(total * 100));
   });
+
+  it('labels lines for people and drops empty ones', () => {
+    const lines = invoiceLinesFor(
+      { ...plan, tier: 'BASIC' },
+      { units: 1500.5, tokens: 0 },
+    );
+    expect(lines.map((line) => line.description)).toEqual([
+      'Basic plan · base fee',
+      'Units included · 1,000',
+      'Unit overage · 500.5 at $0.008 per unit',
+      'Total due',
+    ]);
+  });
+
+  it('keeps the base fee and total on a free plan with no usage', () => {
+    const lines = invoiceLinesFor(
+      { ...plan, tier: 'FREE', baseFee: 0 },
+      { units: 0, tokens: 0 },
+    );
+    expect(lines.map((line) => line.kind)).toEqual(['BASE', 'TOTAL']);
+  });
 });

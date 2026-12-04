@@ -3,6 +3,7 @@
  * to cents once per invoice line, so totals always equal the sum of lines.
  */
 export interface Plan {
+  tier?: string | null;
   baseFee: string | number;
   includedUnits: number;
   overageRate: string | number; // dollars per unit, 4 decimals
@@ -63,45 +64,61 @@ export interface InvoiceLine {
   amount: number;
 }
 
-/** The lines of an invoice. TOTAL equals the sum of the lines before it. */
+const count = (value: number) =>
+  value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+// rates carry up to four decimals: $12, $0.008
+const rate = (value: string | number) =>
+  `$${Number(value).toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
+
+const planName = (plan: Plan) =>
+  plan.tier ? `${plan.tier[0]}${plan.tier.slice(1).toLowerCase()} plan` : 'Plan';
+
+/**
+ * The lines of an invoice. Empty lines are left out. TOTAL is always last
+ * and equals the sum of the lines before it.
+ */
 export function invoiceLinesFor(plan: Plan, usage: Usage): InvoiceLine[] {
   const totals = price(plan, usage);
-  const units = Number(usage.units);
-  const tokens = Number(usage.tokens);
-  return [
+  const units = Math.min(Number(usage.units), plan.includedUnits || 0);
+  const tokens = Math.min(Number(usage.tokens), plan.includedTokens || 0);
+  const lines: InvoiceLine[] = [
     {
       kind: 'BASE',
-      description: 'Plan base fee',
+      description: `${planName(plan)} · base fee`,
       quantity: 1,
       amount: totals.baseFee,
     },
     {
       kind: 'INCLUDED',
-      description: `Units covered by plan (allowance ${plan.includedUnits || 0})`,
-      quantity: Math.min(units, plan.includedUnits || 0),
+      description: `Units included · ${count(units)}`,
+      quantity: units,
       amount: 0,
     },
     {
       kind: 'INCLUDED',
-      description: `Tokens covered by plan (allowance ${plan.includedTokens || 0})`,
-      quantity: Math.min(tokens, plan.includedTokens || 0),
+      description: `Tokens included · ${count(tokens)}`,
+      quantity: tokens,
       amount: 0,
     },
     {
       kind: 'OVERAGE',
-      description: `Unit overage at ${Number(plan.overageRate)} USD per unit`,
+      description: `Unit overage · ${count(totals.overageUnits)} at ${rate(plan.overageRate)} per unit`,
       quantity: totals.overageUnits,
       amount: totals.unitOverageFee,
     },
     {
       kind: 'OVERAGE',
-      description: `Token overage at ${Number(plan.tokenOveragePerMillion)} USD per million`,
+      description: `Token overage · ${count(totals.overageTokens)} at ${rate(plan.tokenOveragePerMillion)} per million`,
       quantity: totals.overageTokens,
       amount: totals.tokenOverageFee,
     },
+  ];
+  return [
+    ...lines.filter((line) => line.quantity !== 0 || line.amount !== 0),
     {
       kind: 'TOTAL',
-      description: 'Total due (USD)',
+      description: 'Total due',
       quantity: null,
       amount: totals.totalAmount,
     },

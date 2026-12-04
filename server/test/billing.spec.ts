@@ -23,16 +23,16 @@ describe('close cycle', () => {
     const invoice = await issued(closed.data.invoiceId, key);
 
     expect(invoice.totalAmount).toBe(34.04);
-    expect(invoice.lines.map((l: any) => [l.kind, l.amount])).toEqual([
-      ['BASE', 29],
-      ['INCLUDED', 0],
-      ['INCLUDED', 0],
-      ['OVERAGE', 0],
-      ['OVERAGE', 5.04],
-      ['TOTAL', 34.04],
+    expect(
+      invoice.lines.map((l: any) => [l.description, l.amount]),
+    ).toEqual([
+      ['Basic plan · base fee', 29],
+      ['Tokens included · 1,000,000', 0],
+      ['Token overage · 420,000 at $12 per million', 5.04],
+      ['Total due', 34.04],
     ]);
     const file = await call('GET', `/invoices/${invoice.id}/download`, key);
-    expect(file.text).toContain('"TOTAL","Total due (USD)","","34.04"');
+    expect(file.text).toContain('"TOTAL","Total due","","34.04"');
     const summary = await call('GET', '/usage/summary', key);
     expect(summary.data.totalTokens).toBe(0);
 
