@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, between, eq, gte, lte, sql } from 'drizzle-orm';
 import { DrizzleService } from '../drizzle/drizzle.service';
 import {
-  billingPeriods,
+  invoices,
   billingPlans,
   reports,
   usageEvents,
@@ -187,7 +187,7 @@ export class UsageRepository {
       await tx.delete(reports).where(eq(reports.customerId, customerId)).execute();
 
       await tx
-        .delete(billingPeriods)
+        .delete(invoices)
         .where(eq(reports.customerId, customerId))
         .execute();
 
@@ -255,58 +255,6 @@ export class UsageRepository {
       .returning();
 
     return item;
-  }
-
-  // ========== Billing Periods ==========
-  async createBillingPeriod(customerId: string) {
-    const summary = await this.getCustomerUsageSummary(customerId);
-    const billingPlan = await this.db.conn.query.billingPlans.findFirst({
-      where: eq(billingPlans.tier, summary.currentBillingPlan),
-    });
-
-    if (!billingPlan) {
-      throw new Error('Billing plan not found');
-    }
-
-    const [period] = await this.db.conn
-      .insert(billingPeriods)
-      .values({
-        customerId,
-        startDate: summary.currentPeriodStart,
-        endDate: summary.currentPeriodEnd,
-        totalUnits: summary.totalUnits.toString(),
-        totalTokens: summary.totalTokens.toString(),
-        baseFee: billingPlan.baseFee,
-        overageFee: summary.overageFee.toString(),
-        totalAmount: summary.totalAmount.toString(),
-      })
-      .returning();
-
-    // Reset usage for new period
-    await this.db.conn
-      .update(customerUsageSummaries)
-      .set({
-        currentPeriodStart: summary.currentPeriodEnd,
-        currentPeriodEnd: this.getNextPeriodEndDate(summary.currentPeriodEnd),
-        totalUnits: '0',
-        totalTokens: '0',
-      } as any)
-      .where(eq(customerUsageSummaries.customerId, customerId))
-      .execute();
-
-    return {
-      success: true,
-      invoiceId: period.id,
-      startDate: period.startDate,
-      endDate: period.endDate,
-      totalAmount: summary.totalAmount,
-      overageFee: summary.overageFee,
-      baseFee: summary.baseFee,
-      usedUnits: summary.totalUnits,
-      usedTokens: summary.totalTokens,
-      includedUnits: summary.includedUnits,
-      includedTokens: summary.includedTokens,
-    };
   }
 
   private getNextPeriodEndDate(startDate: Date): Date {

@@ -12,6 +12,7 @@ import {
   ReportRequestBodyDto,
   UsageQuery,
 } from './dto/index.dto';
+import { InvoiceRepository } from './invoice.repository';
 import { UsageRepository } from './usage.repository';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class UsageService {
 
   constructor(
     private readonly repository: UsageRepository,
+    private readonly invoices: InvoiceRepository,
     private readonly queueService: QueueService,
     private readonly s3Service: S3Service,
   ) {}
@@ -59,14 +61,17 @@ export class UsageService {
     }
   }
 
-  async generateMonthlyBilling(customerId: string) {
-    try {
-      const period = await this.repository.createBillingPeriod(customerId);
-      await this.queueService.addBillingPeriodJob(customerId);
-      return period;
-    } catch (error: any) {
-      throw error;
-    }
+  async closeBillingPeriod(customerId: string) {
+    const invoice = await this.invoices.closePeriod(customerId);
+    // if this fails the invoice stays PENDING and is queued again on boot
+    await this.queueService.addInvoiceJob(invoice.id);
+    return {
+      invoiceId: invoice.id,
+      status: invoice.status,
+      periodStart: invoice.periodStart,
+      periodEnd: invoice.periodEnd,
+      totalAmount: Number(invoice.totalAmount),
+    };
   }
 
   // ========== Reports ==========

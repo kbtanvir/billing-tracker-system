@@ -55,3 +55,55 @@ export function price(plan: Plan, usage: Usage) {
     totalAmount: dollars(baseCents + unitCents + tokenCents),
   };
 }
+
+export interface InvoiceLine {
+  kind: 'BASE' | 'INCLUDED' | 'OVERAGE' | 'TOTAL';
+  description: string;
+  quantity: number | null;
+  amount: number;
+}
+
+/** The lines of an invoice. TOTAL equals the sum of the lines before it. */
+export function invoiceLinesFor(plan: Plan, usage: Usage): InvoiceLine[] {
+  const totals = price(plan, usage);
+  const units = Number(usage.units);
+  const tokens = Number(usage.tokens);
+  return [
+    {
+      kind: 'BASE',
+      description: 'Plan base fee',
+      quantity: 1,
+      amount: totals.baseFee,
+    },
+    {
+      kind: 'INCLUDED',
+      description: `Units covered by plan (allowance ${plan.includedUnits || 0})`,
+      quantity: Math.min(units, plan.includedUnits || 0),
+      amount: 0,
+    },
+    {
+      kind: 'INCLUDED',
+      description: `Tokens covered by plan (allowance ${plan.includedTokens || 0})`,
+      quantity: Math.min(tokens, plan.includedTokens || 0),
+      amount: 0,
+    },
+    {
+      kind: 'OVERAGE',
+      description: `Unit overage at ${Number(plan.overageRate)} USD per unit`,
+      quantity: totals.overageUnits,
+      amount: totals.unitOverageFee,
+    },
+    {
+      kind: 'OVERAGE',
+      description: `Token overage at ${Number(plan.tokenOveragePerMillion)} USD per million`,
+      quantity: totals.overageTokens,
+      amount: totals.tokenOverageFee,
+    },
+    {
+      kind: 'TOTAL',
+      description: 'Total due (USD)',
+      quantity: null,
+      amount: totals.totalAmount,
+    },
+  ];
+}

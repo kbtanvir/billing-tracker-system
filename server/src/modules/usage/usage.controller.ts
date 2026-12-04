@@ -103,6 +103,6 @@ export class UsageController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Close the billing period (admin)' })
   processBilling(@Param('customerId', ParseUUIDPipe) customerId: string) {
-    return this.usageService.generateMonthlyBilling(customerId);
+    return this.usageService.closeBillingPeriod(customerId);
   }
 }

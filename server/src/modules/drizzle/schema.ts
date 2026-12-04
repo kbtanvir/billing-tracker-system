@@ -61,6 +61,8 @@ export const usageEvents = createTable(
     timestamp: timestamp('timestamp').defaultNow(),
     metadata: jsonb('metadata'),
     serviceId: text('service_id'),
+    // set when the period holding this event is closed
+    invoiceId: uuid('invoice_id'),
   },
   (table) => ({
     eventIdPerCustomer: uniqueIndex('usage_events_customer_event_id').on(
@@ -121,22 +123,46 @@ export const reports = createTable('reports', {
   error: text('error'),
 });
 
-// Billing Periods
-export const billingPeriods = createTable('billing_periods', {
+// One invoice per closed billing period. Usage totals and plan prices are
+// copied in at close time, so later plan changes do not rewrite history.
+export const invoices = createTable('invoices', {
   id: uuid('id').primaryKey().defaultRandom(),
-  customerId: uuid('customer_id').references(() => customers.id, {
-    onDelete: 'cascade',
-  }),
-  startDate: timestamp('start_date'),
-  endDate: timestamp('end_date'),
-  totalUnits: numeric('total_units', { precision: 15, scale: 2 }),
-  totalTokens: numeric('total_tokens', { precision: 20, scale: 0 }),
-  baseFee: numeric('base_fee', { precision: 10, scale: 2 }),
-  overageFee: numeric('overage_fee', { precision: 10, scale: 2 }),
-  totalAmount: numeric('total_amount', { precision: 10, scale: 2 }),
-  isPaid: boolean('is_paid'),
-  invoiceId: text('invoice_id'),
+  customerId: uuid('customer_id')
+    .notNull()
+    .references(() => customers.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('PENDING'),
+  periodStart: timestamp('period_start').notNull(),
+  periodEnd: timestamp('period_end').notNull(),
+  totalUnits: numeric('total_units', { precision: 15, scale: 2 }).notNull(),
+  totalTokens: numeric('total_tokens', { precision: 20, scale: 0 }).notNull(),
+  plan: jsonb('plan').notNull(),
+  totalAmount: numeric('total_amount', { precision: 12, scale: 2 }).notNull(),
+  fileKey: text('file_key'),
+  error: text('error'),
+  createdAt: timestamp('created_at').defaultNow(),
+  issuedAt: timestamp('issued_at'),
 });
+
+export const invoiceLines = createTable(
+  'invoice_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    invoiceId: uuid('invoice_id')
+      .notNull()
+      .references(() => invoices.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    kind: text('kind').notNull(),
+    description: text('description').notNull(),
+    quantity: numeric('quantity', { precision: 20, scale: 2 }),
+    amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
+  },
+  (table) => ({
+    position: uniqueIndex('invoice_lines_invoice_position').on(
+      table.invoiceId,
+      table.position,
+    ),
+  }),
+);
 
 // ===== Relations =====
 export const customersRelations = relations(customers, ({ one, many }) => ({
@@ -146,7 +172,7 @@ export const customersRelations = relations(customers, ({ one, many }) => ({
     references: [customerUsageSummaries.customerId],
   }),
   reports: many(reports),
-  billingPeriods: many(billingPeriods),
+  invoices: many(invoices),
 }));
 
 export const usageEventsRelations = relations(usageEvents, ({ one }) => ({
@@ -173,9 +199,13 @@ export const reportsRelations = relations(reports, ({ one }) => ({
   }),
 }));
 
-export const billingPeriodsRelations = relations(billingPeriods, ({ one }) => ({
-  customer: one(customers, {
-    fields: [billingPeriods.customerId],
-    references: [customers.id],
+export const invoicesRelations = relations(invoices, ({ many }) => ({
+  lines: many(invoiceLines),
+}));
+
+export const invoiceLinesRelations = relations(invoiceLines, ({ one }) => ({
+  invoice: one(invoices, {
+    fields: [invoiceLines.invoiceId],
+    references: [invoices.id],
   }),
 }));

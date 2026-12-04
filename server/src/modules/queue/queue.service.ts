@@ -74,18 +74,20 @@ export class QueueService implements OnModuleInit {
   }
 
   // ========== Billing Processing ==========
-  async addBillingPeriodJob(customerId: string) {
+  async addInvoiceJob(invoiceId: string) {
     const job = await this.billingQueue.add(
-      'process-billing-period',
-      { customerId },
+      'issue-invoice',
+      { invoiceId },
       {
+        jobId: invoiceId, // one pending job per invoice
         attempts: 5,
         backoff: 30000, // 30s between retries
         removeOnComplete: true,
+        removeOnFail: true,
       },
     );
 
-    this.logger.log(`Billing job ${job.id} queued for customer ${customerId}`);
+    this.logger.log(`Invoice job queued for ${invoiceId}`);
     return job.id;
   }
 
