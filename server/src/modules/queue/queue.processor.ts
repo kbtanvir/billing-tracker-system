@@ -1,8 +1,10 @@
 import { Processor, Process } from '@nestjs/bull';
-import { Logger } from '@nestjs/common';
+import { Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Job } from 'bull';
 import { ReportFormat } from '../usage/dto/index.dto';
-import { UsageRepository } from '../usage/usage.repository';
+import { InvoiceRepository } from '../usage/invoice.repository';
+import { InvoiceService } from '../usage/invoice.service';
+import { QueueService } from './queue.service';
 import { UsageService } from '../usage/usage.service';
 
 @Processor('usage-reports')
@@ -15,7 +17,7 @@ export class ReportProcessor {
   async handleReportGeneration(
     job: Job<{
       reportId: string;
-      userId: string;
+      customerId: string;
       format: ReportFormat;
       startDate?: Date;
       endDate?: Date;
@@ -36,22 +38,33 @@ export class ReportProcessor {
 }
 
 @Processor('billing-jobs')
-export class BillingProcessor {
+export class BillingProcessor implements OnApplicationBootstrap {
   private readonly logger = new Logger(BillingProcessor.name);
 
-  constructor(private readonly usageRepository: UsageRepository) {}
+  constructor(
+    private readonly invoiceService: InvoiceService,
+    private readonly invoices: InvoiceRepository,
+    private readonly queueService: QueueService,
+  ) {}
 
-  @Process('process-billing-period')
-  async handleBillingPeriod(job: Job<{ userId: string }>) {
+  // picks up invoices left behind by a crash or by exhausted retries
+  async onApplicationBootstrap() {
+    for (const { id } of await this.invoices.findUnissued()) {
+      await this.queueService.addInvoiceJob(id);
+    }
+  }
+
+  @Process('issue-invoice')
+  async handleInvoice(job: Job<{ invoiceId: string }>) {
     try {
-      this.logger.log(
-        `Starting billing processing job ${job.id} for user ${job.data.userId}`,
-      );
-      return true;
+      await this.invoiceService.issue(job.data.invoiceId);
     } catch (error: any) {
       this.logger.error(
-        `Billing processing failed for job ${job.id}: ${error.message}`,
+        `Invoice ${job.data.invoiceId} attempt ${job.attemptsMade + 1} failed: ${error.message}`,
       );
+      if (job.attemptsMade + 1 >= job.opts.attempts) {
+        await this.invoices.markFailed(job.data.invoiceId, error.message);
+      }
       throw error;
     }
   }

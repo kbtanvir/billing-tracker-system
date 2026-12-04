@@ -1,79 +1,16 @@
-name: CI Pipeline
+name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   test:
-    name: Run Focused Tests
+    name: Build and test the compose stack
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: ./backend/server
-
     steps:
-      - uses: actions/checkout@v3
-      
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 8
-      
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: 18
-          cache: 'pnpm'
-          cache-dependency-path: 'backend/server/pnpm-lock.yaml'
-          
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
-      
-      - name: Run Billing Unit Tests
-        run: pnpm test -- usage.service.spec.ts --testNamePattern="Billing Calculations"
-        env:
-          TEST_FOCUS: 'unit'
-      
-      - name: Run Integration Tests
-        run: pnpm test -- usage.service.spec.ts --testNamePattern="Report Processing Workflow"
-        env:
-          TEST_FOCUS: 'integration'
-
-  lint:
-    name: Lint and Format Check
-    runs-on: ubuntu-latest
-    
-    defaults:
-      run:
-        working-directory: ./backend/server
-
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 8
-      
-      - name: Set up Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: 18
-          cache: 'pnpm'
-          cache-dependency-path: 'backend/server/pnpm-lock.yaml'
-      
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
-      
-      - name: Run ESLint
-        run: pnpm lint
-      
-      - name: Run TypeScript type checking
-        run: pnpm build -- --noEmit
-      
-      - name: Check formatting with Prettier
-        run: pnpm format --list-different
+      - uses: actions/checkout@v4
+      - name: Build, start and test
+        run: make test

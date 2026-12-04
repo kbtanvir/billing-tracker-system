@@ -1,17 +1,20 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '../config/config.service';
+import { toCsv } from './csv';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { QueueService } from '../queue/queue.service';
 import { S3Service } from '../s3/s3.service';
 import {
   CreateUsageEventDto,
   ReportFormat,
-  ReportRequestEntity,
-  ReportStatusEntity,
-  UpdateUsageEventDto,
+  ReportRequestBodyDto,
   UsageQuery,
 } from './dto/index.dto';
+import { InvoiceRepository } from './invoice.repository';
 import { UsageRepository } from './usage.repository';
-import { UserRepository } from './users.repository';
 
 @Injectable()
 export class UsageService {
@@ -19,75 +22,39 @@ export class UsageService {
 
   constructor(
     private readonly repository: UsageRepository,
+    private readonly invoices: InvoiceRepository,
     private readonly queueService: QueueService,
     private readonly s3Service: S3Service,
-    private readonly usersRepository: UserRepository,
-    private readonly configService: ConfigService,
   ) {}
 
-  async getAll() {
-    return await this.usersRepository.getAll();
-  }
   // ========== Usage Events ==========
-  async createUsageEvent(dto: CreateUsageEventDto) {
-    const userId = dto.userId;
-    try {
-      // Validate user exists
-      const user = await this.usersRepository.findById(userId);
-      if (!user) {
-        throw new Error(`User ${userId} not found`);
-      }
-
-      // Create the usage event
-      const event = await this.repository.createUsageEvent({
-        ...dto,
-        userId,
-      });
-
-      this.logger.log(`Created usage event for user ${userId}`);
-
-      return event;
-    } catch (error: any) {
-      this.logger.error(`Failed to create usage event: ${error.message}`);
-      throw error;
-    }
+  async createUsageEvent(customerId: string, dto: CreateUsageEventDto) {
+    const event = await this.repository.createUsageEvent(customerId, dto);
+    this.logger.log(
+      `${event.duplicate ? 'Ignored duplicate' : 'Recorded'} event ${dto.event_id} for ${customerId}`,
+    );
+    return event;
   }
 
-  async updateUsageEvent(id: string, dto: UpdateUsageEventDto) {
-    try {
-      const updatedEvent = await this.repository.updateUsageEvent(id, dto);
-      this.logger.log(`Updated usage event ${id}`);
-      return updatedEvent;
-    } catch (error: any) {
-      this.logger.error(`Failed to update usage event: ${error.message}`);
-      throw error;
-    }
-  }
-
-  async getUsageEvents(query: UsageQuery) {
-    try {
-      return await this.repository.findUsageEvents(query);
-    } catch (error: any) {
-      this.logger.error(`Failed to fetch usage events: ${error.message}`);
-      throw error;
-    }
+  getUsageEvents(customerId: string, query: UsageQuery) {
+    return this.repository.findUsageEvents({ ...query, customerId });
   }
 
   // ========== Usage Summary & Billing ==========
-  async getUserUsageSummary(userId: string) {
+  async getUsageSummary(customerId: string) {
     try {
-      const summary = await this.repository.getUserUsageSummary(userId);
-      this.logger.log(`Fetched usage summary for user ${userId}`);
+      const summary = await this.repository.getCustomerUsageSummary(customerId);
+      this.logger.log(`Fetched usage summary for customer ${customerId}`);
       return summary;
     } catch (error: any) {
       this.logger.error(`Failed to get usage summary: ${error.message}`);
       throw error;
     }
   }
-  async resetUsageSummary(userId: string) {
+  async resetUsageSummary(customerId: string) {
     try {
-      const summary = await this.repository.resetUsageSummary(userId);
-      this.logger.log(`Fetched usage summary for user ${userId}`);
+      const summary = await this.repository.resetUsageSummary(customerId);
+      this.logger.log(`Fetched usage summary for customer ${customerId}`);
       return summary;
     } catch (error: any) {
       this.logger.error(`Failed to get usage summary: ${error.message}`);
@@ -95,65 +62,55 @@ export class UsageService {
     }
   }
 
-  async generateMonthlyBilling(userId: string) {
-    try {
-      const period = await this.repository.createBillingPeriod(userId);
-      await this.queueService.addBillingPeriodJob(userId);
-      return period;
-    } catch (error: any) {
-      throw error;
-    }
-  }
-
-  async updateReportStatus(dto: ReportStatusEntity) {
-    return await this.repository.updateReportStatus(dto);
-  }
-
-  async addJobReport(dto: ReportRequestEntity) {
-    return await this.repository.createReportJob(dto);
+  async closeBillingPeriod(customerId: string) {
+    const invoice = await this.invoices.closePeriod(customerId);
+    // if this fails the invoice stays PENDING and is queued again on boot
+    await this.queueService.addInvoiceJob(invoice.id);
+    return {
+      invoiceId: invoice.id,
+      status: invoice.status,
+      periodStart: invoice.periodStart,
+      periodEnd: invoice.periodEnd,
+      totalAmount: Number(invoice.totalAmount),
+    };
   }
 
   // ========== Reports ==========
-  async generateReport(dto: ReportRequestEntity) {
-    try {
-      // Validate user exists
-      await this.usersRepository.findById(dto.userId);
-
-      // Create report job
-      const report = await this.repository.createReportJob({
-        userId: dto.userId,
-        format: dto.format,
-        startDate: dto.startDate,
-        endDate: dto.endDate,
-      });
-
-      // Queue the report generation
-      const job = await this.queueService.addReportJob({
-        reportId: report.id,
-        userId: dto.userId,
-        format: dto.format,
-        startDate: dto.startDate,
-        endDate: dto.endDate,
-      });
-
-      return await this.repository.updateReportStatus({
-        id: report.id,
-        jobId: job.jobId.toString(),
-        status: 'PENDING',
-      });
-    } catch (error: any) {
-      this.logger.error(`Failed to start report generation: ${error.message}`);
-      throw error;
-    }
+  async generateReport(customerId: string, dto: ReportRequestBodyDto) {
+    const report = await this.repository.createReportJob({
+      customerId,
+      format: dto.format,
+      startDate: dto.startDate ? new Date(dto.startDate) : new Date(0),
+      endDate: dto.endDate ? new Date(dto.endDate) : new Date(),
+    });
+    const job = await this.queueService.addReportJob({
+      reportId: report.id,
+      customerId,
+      format: dto.format,
+    });
+    return await this.repository.updateReportStatus({
+      id: report.id,
+      jobId: job.jobId.toString(),
+      status: 'PENDING',
+    });
   }
 
-  async getReportStatus(jobId: string) {
-    try {
-      return await this.repository.getReportStatus(jobId);
-    } catch (error: any) {
-      this.logger.error(`Failed to get report status: ${error.message}`);
-      throw error;
+  async getReport(customerId: string, reportId: string) {
+    const report = await this.repository.getReportStatus(reportId);
+    // another customer's report looks the same as a missing one
+    if (report.customerId !== customerId) {
+      throw new NotFoundException('Report not found');
     }
+    return report;
+  }
+
+  async downloadReport(customerId: string, reportId: string) {
+    const report = await this.getReport(customerId, reportId);
+    if (report.status !== 'COMPLETED') {
+      throw new NotFoundException('Report file is not ready');
+    }
+    const file = await this.s3Service.getObject(report.filePath);
+    return { ...file, filename: report.filePath.split('/').pop() };
   }
 
   async processReportJob(reportId: string) {
@@ -168,11 +125,11 @@ export class UsageService {
       });
 
       // Generate the report data
-      const usageData = await this.repository.findUsageEvents({
-        userId: report.userId,
-        startDate: report.startDate.toISOString(),
-        endDate: report.endDate.toISOString(),
-      });
+      const usageData = await this.repository.findReportEvents(
+        report.customerId,
+        report.startDate,
+        report.endDate,
+      );
 
       // Generate the report file
       let fileContent: Buffer | string;
@@ -197,26 +154,21 @@ export class UsageService {
 
       // Prepare S3 key
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const s3Key = `${report.userId}/${reportId}-${timestamp}.${fileExtension}`;
+      const s3Key = `${report.customerId}/${reportId}-${timestamp}.${fileExtension}`;
 
-      // Upload to S3
-      await this.s3Service.saveObject(
+      await this.s3Service.putObject(
         s3Key,
         typeof fileContent === 'string'
           ? Buffer.from(fileContent)
           : fileContent,
         this.getMimeType(report.format),
-        false, // isPrivate = false (make reports publicly accessible)
       );
-
-      // Generate download URL (adjust based on your S3 configuration)
-      const downloadUrl = `${this.configService.s3.domainName}/${this.configService.s3.bucketId}/${s3Key}`;
 
       // Update status to completed
       await this.repository.updateReportStatus({
         id: reportId,
         status: 'COMPLETED',
-        filePath: downloadUrl,
+        filePath: s3Key,
       });
 
       this.logger.log(`Completed report generation for job ${reportId}`);
@@ -247,22 +199,17 @@ export class UsageService {
   }
 
   private generateCsvReport(data: any[]): string {
-    const csvRows = [];
-    // Add header row
-    csvRows.push(['Timestamp', 'Event Type', 'Units', 'Service', 'Metadata']);
-
-    // Add data rows
-    data.forEach((event) => {
-      csvRows.push([
-        event.timestamp,
+    return toCsv([
+      ['Timestamp', 'Event ID', 'Event Type', 'Units', 'Service', 'Metadata'],
+      ...data.map((event) => [
+        event.timestamp.toISOString(),
+        event.eventId,
         event.eventType,
         event.units,
         event.serviceId || 'N/A',
         JSON.stringify(event.metadata || {}),
-      ]);
-    });
-
-    return csvRows.map((row) => row.join(',')).join('\n');
+      ]),
+    ]);
   }
 
   private generatePdfReport(data: any[]): Promise<Buffer> {
@@ -323,7 +270,9 @@ export class UsageService {
       await this.queueService.ping();
 
       // Check storage connection
-      await this.s3Service.ping();
+      if (!(await this.s3Service.ping())) {
+        throw new ServiceUnavailableException('Storage unreachable');
+      }
 
       return {
         status: 'OK',

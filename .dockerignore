@@ -1,7 +1,0 @@
-.env
-.venv
-Dockerfile
-node_modules
-scripts
-drizzle
-.git

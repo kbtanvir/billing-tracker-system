@@ -1,14 +1,30 @@
 import { Module } from '@nestjs/common';
 import { S3Service } from '../s3/s3.service';
+import { AdminController } from './admin.controller';
+import { CustomerRepository } from './customers.repository';
+import { InvoiceController } from './invoice.controller';
+import { InvoiceRepository } from './invoice.repository';
+import { InvoiceService } from './invoice.service';
 import { UsageController } from './usage.controller';
 import { UsageRepository } from './usage.repository';
 import { UsageService } from './usage.service';
-import { UserRepository } from './users.repository';
 
 @Module({
-  imports: [],
-  controllers: [UsageController],
-  providers: [UserRepository, S3Service, UsageService, UsageRepository],
-  exports: [UsageService, UsageRepository],
+  controllers: [UsageController, InvoiceController, AdminController],
+  providers: [
+    CustomerRepository,
+    InvoiceRepository,
+    InvoiceService,
+    S3Service,
+    UsageService,
+    UsageRepository,
+  ],
+  exports: [
+    CustomerRepository,
+    InvoiceRepository,
+    InvoiceService,
+    UsageService,
+    UsageRepository,
+  ],
 })
 export class UsageModule {}

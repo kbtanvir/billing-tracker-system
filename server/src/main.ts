@@ -14,20 +14,19 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { useContainer } from 'class-validator';
 import { AppModule } from './app.module';
+import { assertSafeKeys } from './auth/api-key';
 import { corsOptions } from './config/cors.config';
 import { ConfigService } from './modules/config/config.service';
-import { RedisService } from './modules/redis/redis.service';
 import { setupSwagger } from './swagger';
 
 async function bootstrap() {
+  assertSafeKeys();
   const logger = new Logger('Server Startup');
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
   });
 
-  const redisService = app.get(RedisService);
-
-  app.enableCors(corsOptions(redisService));
+  app.enableCors(corsOptions());
 
   useContainer(app.select(AppModule), { fallbackOnErrors: true });
 
