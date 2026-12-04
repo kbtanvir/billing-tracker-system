@@ -82,8 +82,8 @@ services:
       start_period: 10s
   minio-cli:
     <<: *default-resources 
-    image: minio/mc:latest
     container_name: ${CONTAINER_PREFIX}_minio_cli
+    restart: "no"
     build:
       context: ./minio
       dockerfile: Dockerfile
