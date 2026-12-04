@@ -18,8 +18,10 @@ export class UsageTestSeeder {
         tier: 'FREE',
         description: 'Free tier with basic usage',
         baseFee: '0.00',
-        includedUnits: 10,
+        includedUnits: 100,
         overageRate: '0.01',
+        includedTokens: 100000,
+        tokenOveragePerMillion: '15',
         isActive: true,
       });
 
@@ -27,9 +29,11 @@ export class UsageTestSeeder {
         name: 'Basic Plan',
         tier: 'BASIC',
         description: 'Basic plan for small teams',
-        baseFee: '29.99',
-        includedUnits: 20,
+        baseFee: '29.00',
+        includedUnits: 1000,
         overageRate: '0.008',
+        includedTokens: 1000000,
+        tokenOveragePerMillion: '12',
         isActive: true,
       });
 
@@ -37,9 +41,11 @@ export class UsageTestSeeder {
         name: 'Pro Plan',
         tier: 'PRO',
         description: 'Professional plan for growing businesses',
-        baseFee: '99.99',
-        includedUnits: 50,
+        baseFee: '39.00',
+        includedUnits: 5000,
         overageRate: '0.005',
+        includedTokens: 500000,
+        tokenOveragePerMillion: '12',
         isActive: true,
       });
 
@@ -145,10 +151,7 @@ export class UsageTestSeeder {
       await this.db.conn
         .insert(userUsageSummaries)
         .values(summaryData)
-        .onConflictDoUpdate({
-          target: userUsageSummaries.userId,
-          set: summaryData,
-        })
+        .onConflictDoNothing()
         .returning()
     )[0];
   }

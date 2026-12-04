@@ -14,6 +14,7 @@ import {
   ReportStatusEntity,
   UsageQuery,
 } from './dto/index.dto';
+import { price } from './pricing';
 
 @Injectable()
 export class UsageRepository {
@@ -77,10 +78,16 @@ export class UsageRepository {
         return { ...existing, duplicate: true };
       }
 
+      // tokens are priced per million and totalled apart from other units
+      const column =
+        inserted.eventType === 'TOKENS'
+          ? userUsageSummaries.totalTokens
+          : userUsageSummaries.totalUnits;
       await tx
         .update(userUsageSummaries)
         .set({
-          totalUnits: sql`${userUsageSummaries.totalUnits} + ${inserted.units}`,
+          [inserted.eventType === 'TOKENS' ? 'totalTokens' : 'totalUnits']:
+            sql`${column} + ${inserted.units}`,
         })
         .where(eq(userUsageSummaries.userId, dto.userId));
 
@@ -152,26 +159,23 @@ export class UsageRepository {
       throw new Error('Billing plan not found');
     }
 
-    const totalUnits = Number(summary.totalUnits);
-    const includedUnits = billingPlan.includedUnits || 0;
-    const overageUnits = Math.max(0, totalUnits - includedUnits);
-    const overageRate = Number(billingPlan.overageRate) || 0;
-    const overageFee = overageUnits * overageRate;
-    const baseFee = Number(billingPlan.baseFee) || 0;
-    const totalAmount = baseFee + overageFee;
+    const totals = price(billingPlan, {
+      units: summary.totalUnits,
+      tokens: summary.totalTokens,
+    });
 
     return {
       userId: summary.userId,
       currentPeriodStart: summary.currentPeriodStart,
       currentPeriodEnd: summary.currentPeriodEnd,
       totalUnits: Number(summary.totalUnits),
+      totalTokens: Number(summary.totalTokens),
       currentBillingPlan: summary.user.currentBillingPlan as any,
-      baseFee,
-      includedUnits,
-      overageRate,
-      overageUnits,
-      overageFee,
-      totalAmount,
+      includedUnits: billingPlan.includedUnits || 0,
+      overageRate: Number(billingPlan.overageRate) || 0,
+      includedTokens: billingPlan.includedTokens,
+      tokenOveragePerMillion: Number(billingPlan.tokenOveragePerMillion),
+      ...totals,
       jobId: report?.id,
     };
   }
@@ -203,9 +207,10 @@ export class UsageRepository {
           .update(userUsageSummaries)
           .set({
             totalUnits: '0',
+            totalTokens: '0',
             currentPeriodStart: new Date(), // reset to current date
             currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
-          })
+          } as any)
           .where(eq(userUsageSummaries.userId, userId))
           .execute();
       } else {
@@ -269,23 +274,17 @@ export class UsageRepository {
       throw new Error('Billing plan not found');
     }
 
-    // Calculate billing details
-    const includedUnits = Number(billingPlan.includedUnits);
-    const usedUnits = Number(summary.totalUnits);
-    const overageUnits = Math.max(0, usedUnits - includedUnits);
-    const overageFee = overageUnits * Number(billingPlan.overageRate);
-    const totalAmount = Number(billingPlan.baseFee) + overageFee;
-
     const [period] = await this.db.conn
       .insert(billingPeriods)
       .values({
         userId,
         startDate: summary.currentPeriodStart,
         endDate: summary.currentPeriodEnd,
-        totalUnits: summary.totalUnits,
+        totalUnits: summary.totalUnits.toString(),
+        totalTokens: summary.totalTokens.toString(),
         baseFee: billingPlan.baseFee,
-        overageFee: overageFee.toString(),
-        totalAmount: totalAmount.toString(),
+        overageFee: summary.overageFee.toString(),
+        totalAmount: summary.totalAmount.toString(),
       })
       .returning();
 
@@ -296,7 +295,8 @@ export class UsageRepository {
         currentPeriodStart: summary.currentPeriodEnd,
         currentPeriodEnd: this.getNextPeriodEndDate(summary.currentPeriodEnd),
         totalUnits: '0',
-      })
+        totalTokens: '0',
+      } as any)
       .where(eq(userUsageSummaries.userId, userId))
       .execute();
 
@@ -305,11 +305,13 @@ export class UsageRepository {
       invoiceId: period.id,
       startDate: period.startDate,
       endDate: period.endDate,
-      totalAmount,
-      overageFee,
-      baseFee: Number(billingPlan.baseFee),
-      usedUnits,
-      includedUnits,
+      totalAmount: summary.totalAmount,
+      overageFee: summary.overageFee,
+      baseFee: summary.baseFee,
+      usedUnits: summary.totalUnits,
+      usedTokens: summary.totalTokens,
+      includedUnits: summary.includedUnits,
+      includedTokens: summary.includedTokens,
     };
   }
 

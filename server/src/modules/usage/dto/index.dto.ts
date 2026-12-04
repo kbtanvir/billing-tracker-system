@@ -6,6 +6,8 @@ import {
 import {
   IsDateString,
   IsEnum,
+  Max,
+  ValidateBy,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -40,8 +42,20 @@ export const UsageEventTypeValues = [
   'STORAGE',
   'DATA_TRANSFER',
   'COMPUTE',
+  'TOKENS',
 ] as const;
 export type UsageEventType = (typeof UsageEventTypeValues)[number];
+
+const IsWholeWhenTokens = () =>
+  ValidateBy({
+    name: 'wholeTokens',
+    validator: {
+      validate: (value, args) =>
+        (args.object as { eventType?: string }).eventType !== 'TOKENS' ||
+        Number.isInteger(Number(value)),
+      defaultMessage: () => 'units must be a whole number for TOKENS',
+    },
+  });
 
 // ========== Core Entities ==========
 export class UsageEventEntity {
@@ -67,8 +81,14 @@ export class UsageEventEntity {
   @IsNotEmpty()
   eventType: UsageEventType;
 
-  @ApiProperty({ example: 5, minimum: 0 })
-  @IsNumber()
+  @ApiProperty({
+    example: 5,
+    minimum: 0,
+    description: 'Quantity. For TOKENS, a whole number of tokens',
+  })
+  @IsWholeWhenTokens()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Max(1_000_000_000)
   @IsPositive()
   @IsNotEmpty()
   units: number;

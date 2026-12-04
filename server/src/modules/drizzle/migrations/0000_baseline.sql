@@ -5,7 +5,7 @@ EXCEPTION
 END $$;
 --> statement-breakpoint
 DO $$ BEGIN
- CREATE TYPE "public"."usage_event_type" AS ENUM('API_CALL', 'STORAGE', 'DATA_TRANSFER', 'COMPUTE');
+ CREATE TYPE "public"."usage_event_type" AS ENUM('API_CALL', 'STORAGE', 'DATA_TRANSFER', 'COMPUTE', 'TOKENS');
 EXCEPTION
  WHEN duplicate_object THEN null;
 END $$;
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS "billing_periods" (
 	"start_date" timestamp,
 	"end_date" timestamp,
 	"total_units" numeric(15, 2),
+	"total_tokens" numeric(20, 0),
 	"base_fee" numeric(10, 2),
 	"overage_fee" numeric(10, 2),
 	"total_amount" numeric(10, 2),
@@ -31,6 +32,8 @@ CREATE TABLE IF NOT EXISTS "billing_plans" (
 	"base_fee" numeric(10, 2),
 	"included_units" integer,
 	"overage_rate" numeric(10, 4),
+	"included_tokens" integer DEFAULT 0 NOT NULL,
+	"token_overage_per_million" numeric(10, 4) DEFAULT '0' NOT NULL,
 	"is_active" boolean,
 	CONSTRAINT "billing_plans_tier_unique" UNIQUE("tier")
 );
@@ -65,6 +68,7 @@ CREATE TABLE IF NOT EXISTS "user_usage_summaries" (
 	"current_period_start" timestamp NOT NULL,
 	"current_period_end" timestamp NOT NULL,
 	"total_units" numeric(15, 2) NOT NULL,
+	"total_tokens" numeric(20, 0) DEFAULT '0' NOT NULL,
 	"last_updated" timestamp
 );
 --> statement-breakpoint

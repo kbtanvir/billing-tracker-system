@@ -1,5 +1,5 @@
 {
-  "id": "662af85a-9692-4526-a019-e42173cc3550",
+  "id": "bc875461-1a6c-4b2a-bfb0-320565b3b8c3",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -36,6 +36,12 @@
         "total_units": {
           "name": "total_units",
           "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_tokens": {
+          "name": "total_tokens",
+          "type": "numeric(20, 0)",
           "primaryKey": false,
           "notNull": false
         },
@@ -136,6 +142,20 @@
           "type": "numeric(10, 4)",
           "primaryKey": false,
           "notNull": false
+        },
+        "included_tokens": {
+          "name": "included_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "token_overage_per_million": {
+          "name": "token_overage_per_million",
+          "type": "numeric(10, 4)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
         },
         "is_active": {
           "name": "is_active",
@@ -376,6 +396,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "total_tokens": {
+          "name": "total_tokens",
+          "type": "numeric(20, 0)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
         "last_updated": {
           "name": "last_updated",
           "type": "timestamp",
@@ -538,7 +565,8 @@
         "API_CALL",
         "STORAGE",
         "DATA_TRANSFER",
-        "COMPUTE"
+        "COMPUTE",
+        "TOKENS"
       ]
     }
   },

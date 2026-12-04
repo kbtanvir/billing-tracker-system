@@ -32,6 +32,7 @@ export const usageEventTypeEnum = pgEnum('usage_event_type', [
   'STORAGE',
   'DATA_TRANSFER',
   'COMPUTE',
+  'TOKENS',
 ]);
 
 export const createTable = pgTableCreator((name) => `${name}`);
@@ -90,6 +91,9 @@ export const userUsageSummaries = createTable('user_usage_summaries', {
   currentPeriodStart: timestamp('current_period_start').notNull(),
   currentPeriodEnd: timestamp('current_period_end').notNull(),
   totalUnits: numeric('total_units', { precision: 15, scale: 2 }).notNull(),
+  totalTokens: numeric('total_tokens', { precision: 20, scale: 0 })
+    .notNull()
+    .default('0'),
   lastUpdated: timestamp('last_updated').$onUpdate(() => new Date()),
 });
 
@@ -102,6 +106,13 @@ export const billingPlans = createTable('billing_plans', {
   baseFee: numeric('base_fee', { precision: 10, scale: 2 }),
   includedUnits: integer('included_units'),
   overageRate: numeric('overage_rate', { precision: 10, scale: 4 }),
+  includedTokens: integer('included_tokens').notNull().default(0),
+  tokenOveragePerMillion: numeric('token_overage_per_million', {
+    precision: 10,
+    scale: 4,
+  })
+    .notNull()
+    .default('0'),
   isActive: boolean('is_active'),
 });
 
@@ -130,6 +141,7 @@ export const billingPeriods = createTable('billing_periods', {
   startDate: timestamp('start_date'),
   endDate: timestamp('end_date'),
   totalUnits: numeric('total_units', { precision: 15, scale: 2 }),
+  totalTokens: numeric('total_tokens', { precision: 20, scale: 0 }),
   baseFee: numeric('base_fee', { precision: 10, scale: 2 }),
   overageFee: numeric('overage_fee', { precision: 10, scale: 2 }),
   totalAmount: numeric('total_amount', { precision: 10, scale: 2 }),
