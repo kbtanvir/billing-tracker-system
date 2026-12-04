@@ -1,3 +1,4 @@
+import { toCsv } from './csv';
 import {
   Injectable,
   Logger,
@@ -124,11 +125,11 @@ export class UsageService {
       });
 
       // Generate the report data
-      const usageData = await this.repository.findUsageEvents({
-        customerId: report.customerId,
-        startDate: report.startDate.toISOString(),
-        endDate: report.endDate.toISOString(),
-      });
+      const usageData = await this.repository.findReportEvents(
+        report.customerId,
+        report.startDate,
+        report.endDate,
+      );
 
       // Generate the report file
       let fileContent: Buffer | string;
@@ -198,22 +199,17 @@ export class UsageService {
   }
 
   private generateCsvReport(data: any[]): string {
-    const csvRows = [];
-    // Add header row
-    csvRows.push(['Timestamp', 'Event Type', 'Units', 'Service', 'Metadata']);
-
-    // Add data rows
-    data.forEach((event) => {
-      csvRows.push([
-        event.timestamp,
+    return toCsv([
+      ['Timestamp', 'Event ID', 'Event Type', 'Units', 'Service', 'Metadata'],
+      ...data.map((event) => [
+        event.timestamp.toISOString(),
+        event.eventId,
         event.eventType,
         event.units,
         event.serviceId || 'N/A',
         JSON.stringify(event.metadata || {}),
-      ]);
-    });
-
-    return csvRows.map((row) => row.join(',')).join('\n');
+      ]),
+    ]);
   }
 
   private generatePdfReport(data: any[]): Promise<Buffer> {

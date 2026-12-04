@@ -1,8 +1,8 @@
 name: Deploy to AWS EC2
 
+# Manual only. A push or merge never deploys.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -24,4 +24,4 @@ jobs:
           script: |
             cd /home/ubuntu/your-project
             git pull origin main
-            make up.build
+            make up

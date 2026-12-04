@@ -130,6 +130,20 @@ export class UsageRepository {
   }
 
   // ========== User Usage Summary ==========
+  /** Every event in a range, for report files. */
+  async findReportEvents(customerId: string, start: Date, end: Date) {
+    return await this.db.conn
+      .select()
+      .from(usageEvents)
+      .where(
+        and(
+          eq(usageEvents.customerId, customerId),
+          between(usageEvents.timestamp, start, end),
+        ),
+      )
+      .orderBy(asc(usageEvents.timestamp));
+  }
+
   async getCustomerUsageSummary(customerId: string) {
     const summary = await this.db.conn.query.customerUsageSummaries.findFirst({
       where: eq(customerUsageSummaries.customerId, customerId),
@@ -188,7 +202,7 @@ export class UsageRepository {
 
       await tx
         .delete(invoices)
-        .where(eq(reports.customerId, customerId))
+        .where(eq(invoices.customerId, customerId))
         .execute();
 
       // Reset the user's usage summary
