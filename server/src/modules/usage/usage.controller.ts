@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   Delete,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
@@ -73,6 +74,16 @@ export class UsageController {
   @ApiOperation({ summary: 'Check report generation status' })
   async getReportStatus(@Param('reportId') id: string) {
     return await this.usageService.getReportStatus(id);
+  }
+
+  @Get('reports/:reportId/download')
+  @ApiOperation({ summary: 'Download a finished report' })
+  async downloadReport(@Param('reportId') id: string) {
+    const file = await this.usageService.downloadReport(id);
+    return new StreamableFile(file.body, {
+      type: file.contentType,
+      disposition: `attachment; filename="${file.filename}"`,
+    });
   }
 
   @Throttle({ default: { limit: 10, ttl: 60000 } })

@@ -2,18 +2,12 @@ FROM node:18-alpine
 
 WORKDIR /usr/src/app
 
-COPY package*.json ./
-
-RUN npm install -g pnpm
+RUN npm install -g pnpm@10.10.0
 
 COPY package.json pnpm-lock.yaml ./
-
-RUN pnpm install
+RUN pnpm install --frozen-lockfile
 
 COPY . .
-
-RUN if [ -f .env ]; then cp .env.docker .env; fi
-
 RUN pnpm run build
 
-CMD pnpm run start:prod
+CMD ["sh", "-c", "node dist/src/migrate && node dist/src/seeder seed:usage-test && exec node dist/src/main"]

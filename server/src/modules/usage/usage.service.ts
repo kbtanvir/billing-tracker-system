@@ -1,5 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '../config/config.service';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { QueueService } from '../queue/queue.service';
 import { S3Service } from '../s3/s3.service';
 import {
@@ -22,7 +26,6 @@ export class UsageService {
     private readonly queueService: QueueService,
     private readonly s3Service: S3Service,
     private readonly usersRepository: UserRepository,
-    private readonly configService: ConfigService,
   ) {}
 
   async getAll() {
@@ -156,6 +159,15 @@ export class UsageService {
     }
   }
 
+  async downloadReport(reportId: string) {
+    const report = await this.repository.getReportStatus(reportId);
+    if (report.status !== 'COMPLETED') {
+      throw new NotFoundException('Report file is not ready');
+    }
+    const file = await this.s3Service.getObject(report.filePath);
+    return { ...file, filename: report.filePath.split('/').pop() };
+  }
+
   async processReportJob(reportId: string) {
     try {
       // Get report details
@@ -199,24 +211,19 @@ export class UsageService {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const s3Key = `${report.userId}/${reportId}-${timestamp}.${fileExtension}`;
 
-      // Upload to S3
-      await this.s3Service.saveObject(
+      await this.s3Service.putObject(
         s3Key,
         typeof fileContent === 'string'
           ? Buffer.from(fileContent)
           : fileContent,
         this.getMimeType(report.format),
-        false, // isPrivate = false (make reports publicly accessible)
       );
-
-      // Generate download URL (adjust based on your S3 configuration)
-      const downloadUrl = `${this.configService.s3.domainName}/${this.configService.s3.bucketId}/${s3Key}`;
 
       // Update status to completed
       await this.repository.updateReportStatus({
         id: reportId,
         status: 'COMPLETED',
-        filePath: downloadUrl,
+        filePath: s3Key,
       });
 
       this.logger.log(`Completed report generation for job ${reportId}`);
@@ -323,7 +330,9 @@ export class UsageService {
       await this.queueService.ping();
 
       // Check storage connection
-      await this.s3Service.ping();
+      if (!(await this.s3Service.ping())) {
+        throw new ServiceUnavailableException('Storage unreachable');
+      }
 
       return {
         status: 'OK',

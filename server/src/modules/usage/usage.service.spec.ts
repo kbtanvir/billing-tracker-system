@@ -1,5 +1,4 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigService } from '../config/config.service';
 import { QueueService } from '../queue/queue.service';
 import { S3Service } from '../s3/s3.service';
 import { UsageRepository } from './usage.repository';
@@ -17,7 +16,6 @@ describe('Complete Flow', () => {
   let mockS3Service: Partial<S3Service>;
   let mockUsageRepo: Partial<UsageRepository>;
   let mockUserRepo: Partial<UserRepository>;
-  let mockConfigService: Partial<ConfigService>;
 
   const TEST_USER_ID = 'ddb49dc8-6e8f-4dfb-bb39-5c6948f9d3f7';
 
@@ -29,7 +27,7 @@ describe('Complete Flow', () => {
     };
 
     mockS3Service = {
-      saveObject: jest.fn().mockResolvedValue('https://example.com/report.pdf'),
+      putObject: jest.fn(),
     };
 
     mockUsageRepo = {
@@ -116,16 +114,6 @@ describe('Complete Flow', () => {
       findById: jest.fn().mockResolvedValue({ id: TEST_USER_ID }),
     };
 
-    mockConfigService = {
-      s3: {
-        endpoint: process.env.S3_ENDPOINT,
-        bucketId: process.env.S3_BUCKET_ID,
-        accessKey: process.env.S3_ACCESS_KEY,
-        secretKey: process.env.S3_SECRET_KEY,
-        domainName: process.env.S3_ENDPOINT,
-      },
-    };
-
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UsageService,
@@ -133,7 +121,6 @@ describe('Complete Flow', () => {
         { provide: S3Service, useValue: mockS3Service },
         { provide: UsageRepository, useValue: mockUsageRepo },
         { provide: UserRepository, useValue: mockUserRepo },
-        { provide: ConfigService, useValue: mockConfigService },
       ],
     }).compile();
 

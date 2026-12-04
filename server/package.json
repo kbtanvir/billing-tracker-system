@@ -27,7 +27,6 @@
     "db:migrate": "pnpm db:generate && drizzle-kit migrate",
     "db:push": "pnpm db:generate && drizzle-kit push",
     "db:studio": "npx drizzle-kit studio",
-    "migrate:run": "npx ts-node src/modules/drizzle/run-migrations.ts",
     "seed": "nest start --entryFile seeder -- seed:usage-test"
   },
   "dependencies": {

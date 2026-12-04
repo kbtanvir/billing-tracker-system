@@ -1,8 +1,0 @@
-[
-    {
-        "AllowedHeaders": ["*"],
-        "AllowedMethods": ["GET"],
-        "AllowedOrigins": ["*"],
-        "ExposeHeaders": ["ETag", "Content-Length", "Content-Type", "Cache-Control"]
-    }
-]

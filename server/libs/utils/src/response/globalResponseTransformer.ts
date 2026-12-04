@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
@@ -26,6 +27,8 @@ export class GlobalResponseTransformer<T>
 
     return next.handle().pipe(
       map((data) => {
+        if (data instanceof StreamableFile) return data as any;
+
         // If the raw response condition is met, return only the URL as a string
         if (isRawResponse && typeof data === 'string') {
           return data; // No JSON wrapping, return the raw string
