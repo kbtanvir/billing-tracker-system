@@ -60,7 +60,7 @@ curl $API/invoices/<INVOICE_ID>/download -H "$KEY"
 | `GET /invoices`, `GET /invoices/:id`, `.../download` | customer | Invoices |
 | `POST /admin/customers`, `GET /admin/customers` | admin | Create a customer (the key is shown once) and list them |
 | `POST /usage/billing/:customerId` | admin | Close the period |
-| `DELETE /usage/:customerId` | admin | Delete a customer's usage history |
+| `DELETE /usage/:customerId` | admin | Delete the open period's events and zero its totals. Invoices, reports and their files stay |
 
 ## Architecture
 
@@ -80,6 +80,7 @@ flowchart LR
 - **Ingest is idempotent in the database.** `event_id` is unique per customer through an index, so retries from the sender are safe even when they race. The event insert and the running total share one transaction. A replay returns 200 with `duplicate: true`.
 - **Running totals next to the event log.** Reading the bill does not scan events. The price is a row lock per customer during ingest.
 - **Closing a period is two steps.** One transaction snapshots the totals and the plan prices into a pending invoice and claims its events. A queue worker then writes the line items and the file. The worker is safe to repeat, retries on failure, and unissued invoices are queued again on boot.
+- **Periods are calendar months in UTC.** A period ends at the last millisecond of the month it starts in, and the next one starts right after it. A new customer's first period starts at signup.
 - **Money is computed with integers.** Each invoice line is rounded half up to cents, and the total is the sum of the lines.
 - **Keys, not user ids.** The customer comes from the API key, never from the request. Keys are stored as SHA-256 hashes, which suits long random keys. Every route is protected unless marked public. Admin routes take a separate key from the environment.
 - **Plain S3 for files.** Only basic bucket and object calls are used. Objects stay private and downloads go through the API.
@@ -118,17 +119,16 @@ The deploy workflows in `.github/workflows` run only when triggered by hand.
 make test
 ```
 
-Starts a throwaway copy of the stack, runs the tests and removes it. Pricing math has unit tests. Duplicate rejection, auth and closing a period are tested over HTTP against the running service and its Postgres.
+Starts a throwaway copy of the stack, runs the tests and removes it. Pricing math and period dates have unit tests. Duplicate rejection, auth, closing a period and deleting usage are tested over HTTP against the running service and its Postgres.
 
 ## Current limits
 
-- Periods are closed by an admin call. There is no scheduler.
+- Periods are closed by an admin call. There is no scheduler. An early close dates the invoice to the month end, and later usage goes to the next month's period. Every close bills the full base fee.
 - Events count toward the period that is open when they arrive.
 - No payment provider is connected.
 - One key per customer, with no rotation or revocation.
 - Plans are defined in the seed script, which rewrites them on boot.
 - Workers run inside the API process.
-- Deleting a customer's history leaves old files in storage.
 - TLS is left to a reverse proxy.
 
 ## Stack

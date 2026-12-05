@@ -3,6 +3,7 @@ import { asc, eq } from 'drizzle-orm';
 import { DrizzleService } from '../drizzle/drizzle.service';
 import { customers, customerUsageSummaries } from '../drizzle/schema';
 import { PricingTier } from './dto/index.dto';
+import { getNextPeriodEndDate } from './period';
 
 const publicColumns = {
   id: customers.id,
@@ -44,12 +45,10 @@ export class CustomerRepository {
         .values({ name, plan, apiKeyHash } as any)
         .returning(publicColumns);
       const start = new Date();
-      const end = new Date(start);
-      end.setMonth(end.getMonth() + 1);
       await tx.insert(customerUsageSummaries).values({
         customerId: customer.id,
         currentPeriodStart: start,
-        currentPeriodEnd: end,
+        currentPeriodEnd: getNextPeriodEndDate(start),
         totalUnits: '0',
       });
       return customer;
