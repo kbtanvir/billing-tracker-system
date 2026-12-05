@@ -1,8 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, between, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, between, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { DrizzleService } from '../drizzle/drizzle.service';
 import {
-  invoices,
   billingPlans,
   reports,
   usageEvents,
@@ -14,6 +13,7 @@ import {
   ReportStatusEntity,
   UsageQuery,
 } from './dto/index.dto';
+import { getNextPeriodEndDate } from './period';
 import { price } from './pricing';
 
 @Injectable()
@@ -39,13 +39,14 @@ export class UsageRepository {
    */
   async createUsageEvent(customerId: string, dto: CreateUsageEventDto) {
     return await this.db.conn.transaction(async (tx) => {
+      const now = new Date();
       await tx
         .insert(customerUsageSummaries)
         .values({
           customerId,
           totalUnits: '0',
-          currentPeriodStart: new Date(),
-          currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
+          currentPeriodStart: now,
+          currentPeriodEnd: getNextPeriodEndDate(now),
         })
         .onConflictDoNothing();
 
@@ -189,51 +190,35 @@ export class UsageRepository {
     };
   }
 
+  /**
+   * Deletes the open period's events and zeroes its totals. Billed events,
+   * invoices, reports and the period dates stay.
+   */
   async resetUsageSummary(customerId: string) {
-    // Start a transaction to ensure all operations succeed or fail together
     await this.db.conn.transaction(async (tx) => {
-      // Delete all usage events for the user
+      // same row lock as closing a period, so the two cannot interleave
+      const [summary] = await tx
+        .select()
+        .from(customerUsageSummaries)
+        .where(eq(customerUsageSummaries.customerId, customerId))
+        .for('update');
+      if (!summary) {
+        throw new NotFoundException('Customer not found');
+      }
+
       await tx
         .delete(usageEvents)
-        .where(eq(usageEvents.customerId, customerId))
-        .execute();
-
-      // Delete all reports for the user
-      await tx.delete(reports).where(eq(reports.customerId, customerId)).execute();
+        .where(
+          and(
+            eq(usageEvents.customerId, customerId),
+            isNull(usageEvents.invoiceId),
+          ),
+        );
 
       await tx
-        .delete(invoices)
-        .where(eq(invoices.customerId, customerId))
-        .execute();
-
-      // Reset the user's usage summary
-      const summary = await tx.query.customerUsageSummaries.findFirst({
-        where: eq(customerUsageSummaries.customerId, customerId),
-      });
-
-      if (summary) {
-        await tx
-          .update(customerUsageSummaries)
-          .set({
-            totalUnits: '0',
-            totalTokens: '0',
-            currentPeriodStart: new Date(), // reset to current date
-            currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
-          } as any)
-          .where(eq(customerUsageSummaries.customerId, customerId))
-          .execute();
-      } else {
-        // Create a new summary if one doesn't exist
-        await tx
-          .insert(customerUsageSummaries)
-          .values({
-            customerId,
-            totalUnits: '0',
-            currentPeriodStart: new Date(),
-            currentPeriodEnd: this.getNextPeriodEndDate(new Date()),
-          })
-          .execute();
-      }
+        .update(customerUsageSummaries)
+        .set({ totalUnits: '0', totalTokens: '0' } as any)
+        .where(eq(customerUsageSummaries.customerId, customerId));
     });
   }
 
@@ -270,17 +255,5 @@ export class UsageRepository {
       .returning();
 
     return item;
-  }
-
-  private getNextPeriodEndDate(startDate: Date): Date {
-    const endDate = new Date(startDate);
-    endDate.setMonth(endDate.getMonth() + 1);
-    // If we crossed a year boundary, adjust the year
-    if (endDate.getMonth() === 0 && startDate.getMonth() === 11) {
-      endDate.setFullYear(endDate.getFullYear() + 1);
-    }
-    // Set to last moment of the day
-    endDate.setHours(23, 59, 59, 999);
-    return endDate;
   }
 }
