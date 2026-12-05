@@ -54,10 +54,10 @@ export class UsageService {
   async resetUsageSummary(customerId: string) {
     try {
       const summary = await this.repository.resetUsageSummary(customerId);
-      this.logger.log(`Fetched usage summary for customer ${customerId}`);
+      this.logger.log(`Reset open usage for customer ${customerId}`);
       return summary;
     } catch (error: any) {
-      this.logger.error(`Failed to get usage summary: ${error.message}`);
+      this.logger.error(`Failed to reset usage: ${error.message}`);
       throw error;
     }
   }

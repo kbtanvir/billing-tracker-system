@@ -92,7 +92,12 @@ export class UsageController {
 
   @Delete(':customerId')
   @AdminOnly()
-  @ApiOperation({ summary: 'Delete a customer\'s usage history (admin)' })
+  @ApiOperation({
+    summary: 'Delete open-period usage; invoices are kept (admin)',
+    description:
+      'Deletes events not yet on an invoice and zeroes the open totals. ' +
+      'Billed events, invoices, reports and their files stay.',
+  })
   resetUsage(@Param('customerId', ParseUUIDPipe) customerId: string) {
     return this.usageService.resetUsageSummary(customerId);
   }

@@ -9,6 +9,7 @@ import {
   invoices,
   usageEvents,
 } from '../drizzle/schema';
+import { getFollowingPeriod, getNextPeriodEndDate } from './period';
 import { InvoiceLine, Plan, price } from './pricing';
 
 @Injectable()
@@ -36,16 +37,16 @@ export class InvoiceRepository {
         throw new NotFoundException('Customer not found');
       }
       const plan = row.plan as unknown as Plan;
-      const now = new Date();
-      const end = new Date(now);
-      end.setMonth(end.getMonth() + 1);
+      // taken from the start, so a wrong stored end date is not carried over
+      const periodEnd = getNextPeriodEndDate(summary.currentPeriodStart);
+      const next = getFollowingPeriod(periodEnd);
 
       const [invoice] = await tx
         .insert(invoices)
         .values({
           customerId,
           periodStart: summary.currentPeriodStart,
-          periodEnd: now,
+          periodEnd,
           totalUnits: summary.totalUnits,
           totalTokens: summary.totalTokens,
           plan,
@@ -69,8 +70,8 @@ export class InvoiceRepository {
       await tx
         .update(customerUsageSummaries)
         .set({
-          currentPeriodStart: now,
-          currentPeriodEnd: end,
+          currentPeriodStart: next.start,
+          currentPeriodEnd: next.end,
           totalUnits: '0',
           totalTokens: '0',
         } as any)
